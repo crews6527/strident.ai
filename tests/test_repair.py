@@ -191,7 +191,7 @@ class RepairTests(unittest.TestCase):
         client.chat.return_value = {"role": "assistant", "content": "Partial", "output_truncated": True}
         with patch("pcs_agent.runtime.Ollama", return_value=client):
             result = execute("Draft listing for book", self.config, "", [], lambda e: None)
-        self.assertEqual(result["status"], "needs_attention")
+        self.assertEqual(result["status"], "partial")
         self.assertEqual(State(self.temp.name).drafts("book"), [])
 
     def test_fast_setup_only_selects_installed_model_after_completed_probe(self):
@@ -268,6 +268,51 @@ class RepairTests(unittest.TestCase):
             self.assertTrue(controller.thread.is_alive())
         finally:
             controller.close()
+
+
+class ModelRoutingTests(unittest.TestCase):
+    def run_command(self, command, *, tools=True, truncated=False):
+        fake = Mock()
+        fake.inspect.return_value = {"models": [{"name": "qwen3.5:2b", "digest": "digest-1"}]}
+        fake.json.return_value = {"capabilities": ["completion"] + (["tools"] if tools else [])}
+        fake.chat.return_value = {"role": "assistant", "content": "Answer text.",
+                                  **({"output_truncated": True} if truncated else {})}
+        with tempfile.TemporaryDirectory() as folder:
+            with patch("pcs_agent.runtime.Ollama", return_value=fake):
+                result = execute(command, validate({"model": "qwen3.5:2b", "data_dir": folder}),
+                                 "", [], lambda event: None)
+        return result, fake
+
+    def test_writing_requests_are_answered_as_text_without_tools(self):
+        for command in ("Write website copy for the homepage",
+                        "Write a product description for my PDF guide",
+                        "Tell me a story about a lighthouse"):
+            with self.subTest(command=command):
+                result, fake = self.run_command(command)
+                self.assertEqual(result["status"], "complete", result.get("summary"))
+                self.assertEqual(result["reply"], "Answer text.")
+                self.assertTrue(fake.chat.called)
+                self.assertEqual(fake.chat.call_args.args[1], [])
+
+    def test_action_request_without_tool_support_still_calls_the_model(self):
+        result, fake = self.run_command("Find my product listing status", tools=False)
+        self.assertTrue(fake.chat.called)
+        self.assertEqual(fake.chat.call_args.args[1], [])
+        self.assertEqual(result["reply"], "Answer text.")
+        self.assertEqual(result["status"], "needs_attention")
+        self.assertIn("does not advertise tool support", result["summary"])
+
+    def test_action_request_with_tools_offers_schemas_and_requires_evidence(self):
+        result, fake = self.run_command("Update my product listing description")
+        self.assertTrue(fake.chat.call_args.args[1])
+        self.assertEqual(result["status"], "needs_attention")
+        self.assertIn("without using the required action tools", result["summary"])
+        self.assertEqual(result["reply"], "Answer text.")
+
+    def test_truncated_text_reply_is_partial(self):
+        result, _ = self.run_command("Tell me a story about a lighthouse", truncated=True)
+        self.assertEqual(result["status"], "partial")
+        self.assertIn("output-token limit", result["summary"])
 
 
 if __name__ == "__main__":

@@ -11,12 +11,12 @@ DEFAULTS = {
     "model": "",
     "text_model": "",
     "image_url": "http://127.0.0.1:7860",
-    "num_ctx": 4096,
-    "num_thread": 2,
-    "num_predict": 512,
+    "num_ctx": 8192,  # room for the fixed policy prompt plus the request
+    "num_thread": min(8, os.cpu_count() or 2),
+    "num_predict": 1024,
     "request_timeout": 15,
-    "model_timeout": 45,
-    "task_timeout": 180,  # worker inactivity budget, renewed by real progress
+    "model_timeout": 240,  # wait for the first generated frame, including model load
+    "task_timeout": 300,  # worker inactivity budget, renewed by real progress
     "max_task_seconds": 900,  # explicit overall ceiling, never renewed
     "preview_port": 8765,
     "preview_key": "",
@@ -50,8 +50,8 @@ def validate(data: dict) -> dict:
     from .images import local_url
     local_url(result["image_url"])
     for key, low, high in (("num_ctx", 1024, 32768), ("num_thread", 1, 32),
-                          ("num_predict", 64, 4096), ("request_timeout", 2, 120), ("model_timeout", 2, 120),
-                          ("task_timeout", 5, 300), ("max_task_seconds", 5, 3600),
+                          ("num_predict", 64, 4096), ("request_timeout", 2, 120), ("model_timeout", 2, 600),
+                          ("task_timeout", 5, 600), ("max_task_seconds", 5, 3600),
                           ("preview_port", 1024, 65535)):
         if type(result[key]) is not int or not low <= result[key] <= high:
             raise ValueError(f"{key} must be an integer from {low} to {high}.")
@@ -99,10 +99,16 @@ def load(path: Path | None = None) -> dict:
     if data["assistant_name"] == "Studio":
         data["assistant_name"] = "Strident"
         save(data, path)
-    # Upgrade the former 60s default inactivity budget so tasks can stay open longer than 59s
-    # without real progress. Users who deliberately set a different value keep it.
-    if data.get("task_timeout") == 60:
-        data["task_timeout"] = 180
+    # Move former shipped defaults to the current ones once: a cold 2-3 GB model load
+    # can exceed the old 45s first-frame wait, and the old 4096-token context left no
+    # room for the request. Values the user set to anything else are preserved.
+    changed = False
+    for key, former, current in (("model_timeout", 45, 240), ("task_timeout", 60, 300),
+                                 ("num_ctx", 4096, 8192), ("num_predict", 512, 1024)):
+        if data.get(key) == former:
+            data[key] = current
+            changed = True
+    if changed:
         save(data, path)
     return data
 

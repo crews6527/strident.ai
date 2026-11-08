@@ -99,7 +99,7 @@ class BrainTests(unittest.TestCase):
     def test_repeated_model_reads_stop_without_blank_result(self):
         call = {"role": "assistant", "content": "", "tool_calls": [{"function": {"name": "memory_list", "arguments": {}}}]}
         self.client.chat.return_value = call
-        result = self.run_task("Explain my saved preferences")
+        result = self.run_task("Check my saved preferences")
         self.assertEqual(result["metrics"]["model_turns"], 3)
         self.assertEqual(result["metrics"]["tool_calls"], 1)
         self.assertEqual(result["metrics"]["reused_reads"], 2)

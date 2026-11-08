@@ -2,6 +2,7 @@ import json
 import multiprocessing
 from pathlib import Path
 import queue
+import tempfile
 import threading
 import time
 import unittest
@@ -9,11 +10,21 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pcs_agent.config import validate
 from pcs_agent.provider import Ollama
 from pcs_agent.runtime import Controller
+from pcs_agent.storage import State
 
 
 def slow_worker(pipe, command, config, attachment, history):
     pipe.send({"kind": "log", "stage": True, "text": "worker alive"})
     time.sleep(30)
+    pipe.close()
+
+
+def streaming_worker(pipe, command, config, attachment, history):
+    pipe.send({"kind": "log", "stage": True, "text": "streaming"})
+    for _ in range(200):
+        pipe.send({"kind": "delta", "text": "word "})
+    pipe.send({"kind": "result", "status": "complete", "summary": "Reply generated.",
+               "reply": "", "evidence": []})
     pipe.close()
 
 
@@ -46,7 +57,7 @@ class ProviderTests(unittest.TestCase):
             path, payload = FakeOllama.requests[-1]
             self.assertEqual(path, "/api/chat")
             self.assertEqual(payload["options"]["num_thread"], 2)
-            self.assertEqual(payload["options"]["num_ctx"], 4096)
+            self.assertEqual(payload["options"]["num_ctx"], 8192)
             self.assertNotIn("extra_body", payload)
             self.assertEqual(sum(e["kind"] == "delta" for e in events), 2)
         finally:
@@ -103,6 +114,23 @@ class ProcessTests(unittest.TestCase):
             self.assertEqual({e["status"] for e in results}, {"cancelled"})
         finally:
             controller.close()
+
+    def test_streamed_reply_is_journaled_in_batches(self):
+        events = queue.Queue()
+        with tempfile.TemporaryDirectory() as folder:
+            state = State(folder)
+            controller = Controller(events.put, worker=streaming_worker, storage=state)
+            try:
+                ident = controller.submit("stream", validate({"data_dir": folder}))
+                result = self.wait_event(events, "result")
+                self.assertEqual(result["status"], "complete")
+                stored = controller.journal.get(ident)
+                self.assertEqual(stored["result"].count("word"), 200)
+                deltas = [e for e in controller.journal.events(ident) if e["kind"] == "delta"]
+                self.assertLessEqual(len(deltas), 5)
+            finally:
+                controller.close()
+        self.assertEqual(multiprocessing.active_children(), [])
 
     def test_deadline_stops_worker(self):
         events = queue.Queue()

@@ -189,12 +189,12 @@ class OllamaFixTests(unittest.TestCase):
             path.write_text(raw)
             value = load(path)
             self.assertEqual(value["request_timeout"], 7)
-            # Former 60s default is migrated to 180 so tasks can stay open longer than 59s
-            self.assertEqual(value["task_timeout"], 180)
-            self.assertEqual(value["model_timeout"], 45)
+            # Former shipped defaults move once to the current budgets.
+            self.assertEqual(value["task_timeout"], 300)
+            self.assertEqual(value["model_timeout"], 240)
             # File is rewritten by the migration
             rewritten = json.loads(path.read_text())
-            self.assertEqual(rewritten["task_timeout"], 180)
+            self.assertEqual(rewritten["task_timeout"], 300)
             self.assertEqual(rewritten["request_timeout"], 7)
             self.assertEqual(rewritten["model"], "qwen3.5:2b")
 
@@ -222,7 +222,7 @@ class OllamaFixTests(unittest.TestCase):
             window = ConsoleWindow(validate({"data_dir": folder}), preview=True)
             try:
                 dialog = Settings(window.config, window)
-                self.assertEqual(dialog.values["model_timeout"].value(), 45)
+                self.assertEqual(dialog.values["model_timeout"].value(), 240)
                 dialog.close()
                 window.on_event({"kind": "queued", "id": "test", "command": "Hello"})
                 window.on_event({"kind": "log", "id": "test", "stage": True, "text": "Reading model metadata..."})

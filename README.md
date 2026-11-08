@@ -1,6 +1,10 @@
-# Desktop startup update (3.3.5)
+# Desktop update (3.3.6)
 
-See [Windows and Mac launch instructions and live acceptance checks](docs/desktop-recovery.md). This update prevents unhandled Python callbacks from aborting Qt and adds Mac launchers. Real model generation on your computer still requires live verification.
+See [Windows and Mac launch instructions and live acceptance checks](docs/desktop-recovery.md). This update prevents unhandled Python callbacks from aborting Qt, adds Mac launchers, answers text requests without requiring tool use, gives the model a larger first-response wait, context and reply budget, journals streamed text in batches, and adds saved agent teams (Agent teams page, `/bots`). Real model generation on your computer still requires live verification.
+
+## Agent teams (3.3.6)
+
+Save up to six bots per team with their own role, optional model and instruction, then run the roster with `/bots <team-id> :: <task>`. Bots run in order as separate text-only calls with permanent policy and no tools; a failed bot preserves the previous bot's text and a truncated bot returns a partial result. Teams are stored locally and are administrator-only. See [generative capabilities](docs/generative-capabilities.md).
 
 ## Generative workflows (3.3.2)
 
@@ -18,7 +22,7 @@ This update repairs the original desktop agent's task supervision and adds a bro
 
 Start with [START-HERE.txt](START-HERE.txt). To update an existing Windows installation, extract the package separately, close the installed app, then run `Apply-Strident-Update.cmd`. To install a new copy, run `Install-Strident.cmd`. The update backs up source and rolls source back if verification fails. It does not replace your personal configuration or database.
 
-The former whole-task timeout is now a **worker inactivity deadline**. Actual model frames, tool results and worker stage transitions renew it. Parent-generated waiting notices do not. The model's 45-second socket wait remains unchanged. A separate configurable 900-second overall ceiling bounds a task even while it is making progress. Existing saved `task_timeout` values remain valid as the inactivity budget. Settings labels expose both controls.
+The former whole-task timeout is now a **worker inactivity deadline** (`task_timeout`, default 300 seconds). Actual model frames, tool results and worker stage transitions renew it. Parent-generated waiting notices do not. Before the first frame arrives the model is given `model_timeout` (default 240 seconds, bounded to 600) so a cold model load or a reasoning model that emits thinking first is not reported as a fault; after frames arrive, a gap longer than a quarter of that budget, capped at 90 seconds, stops the wait and reports the socket error. A separate configurable 900-second overall ceiling (`max_task_seconds`) bounds a task even while it is making progress. Existing saved values from the former shipped defaults migrate once; other chosen values are kept. Settings labels expose these controls.
 
 Click **Live preview / phone** for the local browser console, or use `Live-Preview.cmd` with the desktop app closed. For the phone, close Strident, run `Enable-Phone.cmd`, reopen Strident, and enable the preview. Keep the PC awake. See [phone setup and privacy](docs/live-preview.md) and the [repair report](docs/repair-report.md). This update does not publish the agent at `strident.ai.42web.io` and does not give ChatGPT automatic remote access to your PC.
 
@@ -42,6 +46,7 @@ Keep the project folder in place after creating the shortcut. Run `Create-Deskto
 - Register local product files, check PDF page counts, write listing drafts and export reviewed listings.
 - Read connected Gumroad products and review a description change before submitting it through the Store page.
 - Read a local Instagram content queue and prepare files for manual upload.
+- Save agent teams (1–6 bots with roles, optional models and instructions) on the Agent teams page and run them with `/bots <team-id> :: <task>`; bots run in order as text-only calls.
 - Save confirmed memory, inspect task evidence and cancel active work.
 - Open registered Windows applications and hand off URLs to your browser.
 - Monitor a separately installed CurbSentry service through an optional read-only adapter.

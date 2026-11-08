@@ -19,6 +19,7 @@ from .storage import State
 from .store_ui import StorePage, MemoryPage
 from .curbsentry_ui import CurbSentryPage
 from .coding_ui import CodingPage
+from .bots_ui import BotsPage
 from . import __version__
 
 
@@ -106,8 +107,8 @@ class Settings(QDialog):
         for key, title, low, high in (("num_thread", "Inference CPU threads", 1, 32),
                     ("num_ctx", "Context tokens", 1024, 32768), ("num_predict", "Maximum reply tokens", 64, 4096),
                     ("request_timeout", "Network read timeout (seconds)", 2, 120),
-                    ("model_timeout", "Model response wait (seconds)", 2, 120),
-                    ("task_timeout", "Worker inactivity deadline (seconds)", 5, 300),
+                    ("model_timeout", "First model response wait (seconds)", 2, 600),
+                    ("task_timeout", "Worker inactivity deadline (seconds)", 5, 600),
                     ("max_task_seconds", "Overall task ceiling (seconds)", 5, 3600)):
             spin = QSpinBox()
             spin.setRange(low, high)
@@ -256,6 +257,7 @@ class ConsoleWindow(QMainWindow):
         self.attachment = ""
         self.bus = Bus()
         self.bus.event.connect(self.on_event)
+        self.setup_banner = None
         self.controller = None if preview else Controller(self.bus.event.emit, storage=State(config["data_dir"]))
         try:
             self.process = psutil.Process()
@@ -292,7 +294,7 @@ class ConsoleWindow(QMainWindow):
         sidebar.setMaximumWidth(240)
         side.addWidget(label("WORKSPACE", "eyebrow"))
         self.nav = {}
-        for title in ("Console", "Website", "Store", "Memory", "CurbSentry", "Coding", "Task queue", "Files", "Tools", "Settings"):
+        for title in ("Console", "Website", "Store", "Memory", "CurbSentry", "Coding", "Agent teams", "Task queue", "Files", "Tools", "Settings"):
             button = QPushButton(title)
             button.setObjectName("nav")
             button.setCheckable(True)
@@ -385,6 +387,18 @@ class ConsoleWindow(QMainWindow):
         self.pages.addWidget(website_page)
         self.coding_page = CodingPage(self)
         self.pages.addWidget(self.coding_page)
+        self.bots_page = BotsPage(self)
+        self.pages.addWidget(self.bots_page)
+        if not preview and not config.get("model"):
+            self.setup_banner, setup = panel()
+            setup.addWidget(label("MODEL SETUP", "eyebrow"))
+            setup.addWidget(label("Direct commands work now. Conversation and multi-step tasks need an installed Ollama model.", "teal", True))
+            setup.addWidget(label("1. Start Ollama.\n2. In a terminal run:  ollama pull qwen3.5:2b\n3. Choose the exact installed name in Settings.", "muted", True))
+            choose = QPushButton("Choose installed model")
+            choose.setObjectName("primary")
+            choose.clicked.connect(lambda: self.navigate("Settings"))
+            setup.addWidget(choose)
+            center_layout.insertWidget(2, self.setup_banner)
         result_panel, result_layout = panel()
         result_layout.addWidget(label("LATEST RESULT", "eyebrow"))
         self.latest = label("No completed tasks yet.", "muted", True)
@@ -505,14 +519,17 @@ class ConsoleWindow(QMainWindow):
                 self.model_label.setText("Model: " + (self.config["model"] or "not selected"))
                 self.site_label.setText(self.config["store_url"])
                 self.folder_label.setText(self.config["workspace"])
+                self.bots_page.refresh()
                 self.brand.setText(self.config["assistant_name"].upper())
                 self.setWindowTitle(self.config["assistant_name"] + " | Strident.AI")
                 self.command.setPlaceholderText("Ask " + self.config["assistant_name"] + " or enter a command...")
+                if self.setup_banner and self.config["model"]:
+                    self.setup_banner.setVisible(False)
             self.nav["Settings"].setChecked(False)
             return
         for name, button in self.nav.items():
             button.setChecked(name == title)
-        self.pages.setCurrentIndex({"Console": 0, "Task queue": 0, "Files": 1, "Tools": 2, "Store": 3, "Memory": 4, "CurbSentry": 5, "Website": 6, "Coding": 7}[title])
+        self.pages.setCurrentIndex({"Console": 0, "Task queue": 0, "Files": 1, "Tools": 2, "Store": 3, "Memory": 4, "CurbSentry": 5, "Website": 6, "Coding": 7, "Agent teams": 8}[title])
         if title == "CurbSentry": self.nav["CurbSentry"].setText("CurbSentry")
         if title == "Task queue":
             self.queue_list.setFocus()
@@ -523,6 +540,8 @@ class ConsoleWindow(QMainWindow):
             self.store_page.refresh()
         if title == "Memory":
             self.memory_page.refresh()
+        if title == "Agent teams":
+            self.bots_page.refresh()
 
     def submit_input(self):
         text = self.command.text().strip()

@@ -5,6 +5,7 @@ from datetime import datetime, timezone
 import json
 import re
 import time
+import uuid
 from pathlib import Path
 import sqlite3
 
@@ -38,6 +39,13 @@ CREATE TABLE IF NOT EXISTS model_metadata (
 CREATE TABLE IF NOT EXISTS post_records (
  id TEXT PRIMARY KEY, source_folder TEXT NOT NULL, post_id TEXT NOT NULL,
  prepared TEXT NOT NULL DEFAULT '');
+CREATE TABLE IF NOT EXISTS bot_teams (
+ id TEXT PRIMARY KEY, name TEXT NOT NULL, description TEXT NOT NULL DEFAULT '',
+ updated TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS bot_agents (
+ id TEXT PRIMARY KEY, team_id TEXT NOT NULL, position INTEGER NOT NULL,
+ name TEXT NOT NULL, role TEXT NOT NULL, instruction TEXT NOT NULL DEFAULT '',
+ model TEXT NOT NULL DEFAULT '');
 """
 
 
@@ -149,6 +157,47 @@ class State:
         with self.connection() as con:
             con.execute("INSERT OR REPLACE INTO task_log VALUES(?,?,?,?,?,?)", (task_id, command[:12000],
                 result["status"], result["summary"][:4000], serialized, utc()))
+
+    def bot_teams(self):
+        """Saved agent-team rosters, ordered by name with bots in run order."""
+        with self.connection() as con:
+            teams = [dict(r) for r in con.execute(
+                "SELECT id,name,description,updated FROM bot_teams ORDER BY name COLLATE NOCASE, id")]
+            rows = [dict(r) for r in con.execute(
+                "SELECT team_id,name,role,instruction,model FROM bot_agents ORDER BY position, id")]
+        grouped = {}
+        for row in rows:
+            grouped.setdefault(row["team_id"], []).append(
+                {"name": row["name"], "role": row["role"],
+                 "instruction": row["instruction"], "model": row["model"]})
+        for team in teams:
+            team["agents"] = grouped.get(team["id"], [])
+        return teams
+
+    def bot_team(self, team_id):
+        for team in self.bot_teams():
+            if team["id"] == team_id:
+                return team
+        raise ValueError("Unknown bot team '" + str(team_id) + "'. Use /bots to list saved teams.")
+
+    def save_bot_team(self, team):
+        """Replace a roster atomically; bots.bot_team() validates before saving."""
+        with self.connection() as con:
+            con.execute("BEGIN IMMEDIATE")
+            con.execute("INSERT INTO bot_teams(id,name,description,updated) VALUES(?,?,?,?)"
+                        " ON CONFLICT(id) DO UPDATE SET name=excluded.name,description=excluded.description,updated=excluded.updated",
+                        (team["id"], team["name"], team["description"], utc()))
+            con.execute("DELETE FROM bot_agents WHERE team_id=?", (team["id"],))
+            con.executemany("INSERT INTO bot_agents(id,team_id,position,name,role,instruction,model) VALUES(?,?,?,?,?,?,?)",
+                            [(uuid.uuid4().hex, team["id"], index, item["name"], item["role"],
+                              item["instruction"], item["model"])
+                             for index, item in enumerate(team["agents"])])
+        return team
+
+    def delete_bot_team(self, team_id):
+        with self.connection() as con:
+            con.execute("DELETE FROM bot_agents WHERE team_id=?", (team_id,))
+            return bool(con.execute("DELETE FROM bot_teams WHERE id=?", (team_id,)).rowcount)
 
     def archived_history(self, limit=200):
         with self.connection() as con:

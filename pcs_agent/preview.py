@@ -3,7 +3,7 @@ import secrets
 from .config import save
 from .server import ConsoleServer
 
-TERMINAL={'complete','answered','needs_attention','failed','cancelled','interrupted'}
+TERMINAL={'complete','answered','partial','needs_attention','failed','cancelled','interrupted'}
 
 class PreviewRuntime:
     def __init__(self,config,controller):

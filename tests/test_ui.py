@@ -29,6 +29,22 @@ class UiTests(unittest.TestCase):
         self.assertFalse(self.window.grab().isNull())
         self.assertEqual(self.window.tabs.count(), 3)
 
+    def test_setup_banner_only_without_a_model(self):
+        with tempfile.TemporaryDirectory() as folder:
+            missing = ConsoleWindow(validate({"data_dir": folder}), preview=False)
+            try:
+                self.assertIsNotNone(missing.setup_banner)
+                self.assertFalse(missing.setup_banner.isHidden())
+            finally:
+                missing.close()
+                self.app.processEvents()
+            chosen = ConsoleWindow(validate({"data_dir": folder, "model": "qwen3.5:2b"}), preview=False)
+            try:
+                self.assertIsNone(chosen.setup_banner)
+            finally:
+                chosen.close()
+                self.app.processEvents()
+
     def test_navigation_pages(self):
         for title, expected in (("Files", 1), ("Tools", 2), ("Console", 0)):
             self.window.navigate(title)

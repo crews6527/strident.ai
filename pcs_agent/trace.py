@@ -38,6 +38,11 @@ class Store:
         fields['updated']=time.time()
         with self.connect() as db:
             db.execute('UPDATE tasks SET '+','.join(k+'=?' for k in fields)+' WHERE id=?',(*fields.values(),ident))
+    def append_result(self,ident,text):
+        """Append streamed text without reading and rewriting the whole result."""
+        if not text:return
+        with self.connect() as db:
+            db.execute('UPDATE tasks SET result=result||?,updated=? WHERE id=?',(text,time.time(),ident))
     def event(self,ident,kind,payload):
         with self.connect() as db:
             db.execute('INSERT INTO events(task,created,kind,payload) VALUES(?,?,?,?)',(ident,time.time(),kind,json.dumps(payload,ensure_ascii=False)))

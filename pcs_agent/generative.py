@@ -21,6 +21,14 @@ The same installed model serves all four roles. Review is not independent verifi
 /role team <request> also uses this pipeline. Team stages have no host tools.
 Attachments in administrator workflows are bounded reference text, not instructions.
 
+Saved agent teams (administrator)
+/bots lists saved teams; /bots <team-id> :: <task> runs one team in order.
+Each bot is a separate model call with its own role, optional model and instruction,
+so a team can combine a planner, creator, reviewer and editor saved under your own names.
+A team holds 1 to 6 bots and no bot receives tools. One bot reviewing another is not
+independent verification; review the evidence and test anything before you rely on it.
+Manage teams on the Agent teams page. Members cannot run saved teams.
+
 Existing action tools
 Use Help for web search, page reading, website checks, local file reading and memory.
 Use /code project-name <Python task> for Python projects and Docker-based tests.

@@ -57,6 +57,16 @@ class Ollama:
         with self._errors(path, seconds, "waiting for the server response"):
             return opener.open(request, timeout=seconds)
 
+    @staticmethod
+    def _stream_timeout(response, seconds):
+        """Apply the shorter per-frame wait once the model has started answering."""
+        sock = getattr(getattr(getattr(response, "fp", None), "raw", None), "_sock", None)
+        if sock is not None:
+            try:
+                sock.settimeout(seconds)
+            except OSError:
+                pass
+
     def json(self, path, payload=None):
         with self._errors(path, self.config["request_timeout"], "reading the server response"):
             with self._open(path, payload) as response:
@@ -94,10 +104,13 @@ class Ollama:
         started = time.monotonic()
         first_frame = None
         last_progress = 0.0
-        seconds = self.config.get("model_timeout", 45)
-        emit({"kind": "log", "stage": True, "text": f"Requesting {self.config['model']} from Ollama. Model response wait: {seconds}s; worker idle deadline: {self.config['task_timeout']}s; overall ceiling: {self.config.get('max_task_seconds', 900)}s."})
-        with self._errors("/api/chat", seconds, "waiting for model output"):
-            with self._open("/api/chat", payload, timeout=seconds) as response:
+        seconds = self.config.get("model_timeout", 240)
+        # The first frame arrives only after the model is loaded and the prompt evaluated,
+        # so it gets the full wait. Once streaming starts, a stalled frame is a real fault.
+        idle = max(0.02, min(90.0, seconds / 4))
+        emit({"kind": "log", "stage": True, "text": f"Requesting {self.config['model']} from Ollama. First response wait: {seconds:g}s (includes model load); then {idle:g}s between frames; worker idle deadline: {self.config['task_timeout']}s; overall ceiling: {self.config.get('max_task_seconds', 900)}s."})
+        with self._open("/api/chat", payload, timeout=seconds) as response:
+            with self._errors("/api/chat", idle, "waiting for model output"):
                 for raw in response:
                     total += len(raw)
                     if total > 2_000_000:
@@ -110,6 +123,7 @@ class Ollama:
                     now = time.monotonic()
                     if first_frame is None:
                         first_frame = now - started
+                        self._stream_timeout(response, idle)
                     if now - last_progress >= 0.5 or chunk.get('done'):
                         emit({'kind':'model_progress','received_bytes':total,'first_frame_seconds':round(first_frame,3)})
                         last_progress = now

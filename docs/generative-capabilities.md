@@ -33,8 +33,33 @@ the existing tool validation and task supervisor. Cancellation, inactivity and
 overall deadlines remain in force. There is no background training or inference
 while idle, no recursive delegation and no automatic publishing.
 
+## Saved agent teams
+
+Open **Agent teams** to save a roster of 1 to 6 bots. Each bot has a name, one
+of the built-in engineering roles, an optional exact model and an optional
+instruction. Bots run in the order shown, each as a separate model call. A bot
+with no model of its own uses the writing model from Settings, so a team can mix
+a small local model for drafting with a larger one for review. Every bot model
+is checked against the installed list before the first call; an unknown name is
+reported and nothing is sent.
+
+Run a saved team from the page or with `/bots <team-id> :: <task>`. `/bots` alone
+lists saved teams and their rosters. Earlier bot text is passed forward as an
+untrusted draft and is bounded by context estimates; clipped handoffs produce a
+needs-attention result rather than a silent loss. A failed bot stops the
+sequence and preserves the previous bot's text. Reaching the output-token limit
+returns a partial result and does not run later bots. Cancelling the task stops
+the worker between or during calls, and saved evidence remains.
+
+Teams are administrator data stored with the local database. Member accounts
+cannot run a saved team. Bots receive permanent policy and no tools, so a team
+cannot open apps, browse pages, save files or publish anything. A bot reviewing
+another bot is orchestration, not independent verification.
+
 Examples:
 
+- `/bots launch-team :: Draft a launch plan for the new PDF guide and review it for missing data.`
+- `/bots` — list saved teams, their bot order and any per-bot model.
 - `/create Write a short story about a mechanic restoring a family boat.`
 - `/create Draft accessible HTML and CSS for a cleaning-service landing page.`
 - `/team Design an opt-in sales system for a digital download, including offers, email drafts, measurement formulas and experiments. Label assumptions.`

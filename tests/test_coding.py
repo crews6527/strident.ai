@@ -243,6 +243,6 @@ class CodingUiTests(unittest.TestCase):
                 window.coding_page.request.setPlainText('Write an adder and test it')
                 window.coding_page.generate()
                 self.assertEqual(submit.call_args.args[0],'/code demo Write an adder and test it')
-                self.assertEqual(submit.call_args.kwargs['config']['task_timeout'],180)
-                self.assertEqual(window.config['task_timeout'],180)
+                self.assertEqual(submit.call_args.kwargs['config']['task_timeout'],300)
+                self.assertEqual(window.config['task_timeout'],300)
             window.close()

@@ -47,6 +47,23 @@ def tool_names(command):
     return None
 
 
+# Imperative verbs that ask the assistant to act. Writing and explaining verbs are
+# deliberately absent: a request for text must never become a tool requirement just
+# because it mentions a website, product or file.
+ACTION_VERBS = re.compile(r"\b(?:open|launch|visit|go to|read|fetch|download|upload|post|send|save|update|delete|remove|remember|forget|export|queue|prepare|install|check|search|look up|find|list|show|run|start)\b")
+TEXT_VERBS = re.compile(r"^(?:write|draft|rewrite|edit|summarize|summarise|explain|describe|translate|create|make|generate|compose|brainstorm|outline|improve|review|critique|reply|respond|tell|give|suggest)\b")
+
+
+def action_intent(command):
+    """True only when the request asks for an action, not merely mentions a topic."""
+    text = command.casefold().strip()
+    for _ in range(3):
+        text = re.sub(r"^(?:strident(?:\.ai)?[, ]+|please\s+|(?:can|could|would|will) you\s+(?:please\s+)?)", "", text)
+    if TEXT_VERBS.match(text):
+        return False
+    return bool(ACTION_VERBS.search(text))
+
+
 def direct_plan(command):
     """Execute all recognized steps, or leave the entire request to the model.
 
