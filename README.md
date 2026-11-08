@@ -1,6 +1,10 @@
-# Desktop update (3.3.6)
+# Desktop update (3.3.7)
 
 See [Windows and Mac launch instructions and live acceptance checks](docs/desktop-recovery.md). This update prevents unhandled Python callbacks from aborting Qt, adds Mac launchers, answers text requests without requiring tool use, gives the model a larger first-response wait, context and reply budget, journals streamed text in batches, and adds saved agent teams (Agent teams page, `/bots`). Real model generation on your computer still requires live verification.
+
+## 3.3.7 fixes
+
+A writing request that adds an explicit action clause now keeps the matching tool: `Review my product listing and save the draft` offers `store_save_draft` instead of ending as text with nothing saved, while `Write website copy` stays text-only. Shipped-default migration now runs once and is marked in the configuration, so a deliberately chosen 512 output tokens or 4096 context tokens is no longer raised on every launch. The Agent teams page keeps unsaved bot edits when you reorder, add or remove a bot.
 
 ## Agent teams (3.3.6)
 

@@ -7,7 +7,7 @@ import urllib.error
 from pathlib import Path
 from unittest.mock import Mock, patch
 from pcs_agent.config import validate
-from pcs_agent.brain import tool_names, direct_plan
+from pcs_agent.brain import action_intent, explicit_action, tool_names, direct_plan
 from pcs_agent.runtime import Controller, execute
 from pcs_agent.storage import State
 from pcs_agent.tools import direct_command, schemas
@@ -270,6 +270,18 @@ class RepairTests(unittest.TestCase):
             controller.close()
 
 
+class ExplicitActionTests(unittest.TestCase):
+    def test_action_clause_needs_a_tool_that_can_perform_it(self):
+        listing = tool_names("Review my product listing and save the draft")
+        self.assertTrue(explicit_action("Review my product listing and save the draft", listing))
+        website = tool_names("Write website copy and save it")
+        self.assertFalse(explicit_action("Write website copy and save it", website))
+        self.assertFalse(explicit_action("Write website copy for the homepage", website))
+        memory = tool_names("Summarize my saved preferences and remember them")
+        self.assertTrue(explicit_action("Summarize my saved preferences and remember them", memory))
+        self.assertFalse(action_intent("Write website copy for the homepage"))
+
+
 class ModelRoutingTests(unittest.TestCase):
     def run_command(self, command, *, tools=True, truncated=False):
         fake = Mock()
@@ -313,6 +325,24 @@ class ModelRoutingTests(unittest.TestCase):
         result, _ = self.run_command("Tell me a story about a lighthouse", truncated=True)
         self.assertEqual(result["status"], "partial")
         self.assertIn("output-token limit", result["summary"])
+
+    def test_writing_request_with_explicit_save_keeps_its_tool(self):
+        result, fake = self.run_command("Review my product listing and save the draft")
+        offered = {schema["function"]["name"] for schema in fake.chat.call_args.args[1]}
+        self.assertIn("store_save_draft", offered)
+        # The stub model answers without acting, so the task must not claim success.
+        self.assertEqual(result["status"], "needs_attention")
+        self.assertIn("without using the required action tools", result["summary"])
+
+    def test_writing_request_without_a_matching_action_stays_text_only(self):
+        result, fake = self.run_command("Write website copy and save it")
+        self.assertEqual(fake.chat.call_args.args[1], [])
+        self.assertEqual(result["status"], "complete")
+
+    def test_draft_listing_request_offers_the_draft_tool(self):
+        _, fake = self.run_command("Create a draft listing for guide-1")
+        offered = {schema["function"]["name"] for schema in fake.chat.call_args.args[1]}
+        self.assertIn("store_save_draft", offered)
 
 
 if __name__ == "__main__":

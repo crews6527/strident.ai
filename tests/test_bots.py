@@ -270,6 +270,21 @@ class BotsPageTests(unittest.TestCase):
         self.page.run_team()
         self.assertEqual(self.submitted, ["/bots " + team_id + " :: Draft a launch plan"])
 
+    def test_reordering_keeps_unsaved_agent_edits(self):
+        self.page.refresh()
+        self.page.new_team()
+        self.page.add_bot()
+        self.page.roster.setCurrentRow(0)
+        self.page.agent_name.setText("Editor")
+        self.page.agent_instruction.setPlainText("keep it short")
+        self.page.move_bot(1)
+        self.assertEqual([agent["name"] for agent in self.page.agents], ["Bot 2", "Editor"])
+        self.assertEqual(self.page.agents[1]["instruction"], "keep it short")
+        self.page.save_team()
+        saved = State(self.tmp.name).bot_team(self.page.team_id.text())
+        self.assertEqual([agent["name"] for agent in saved["agents"]], ["Bot 2", "Editor"])
+        self.assertEqual(saved["agents"][1]["instruction"], "keep it short")
+
     def test_unsaved_team_cannot_run(self):
         self.page.refresh()
         self.page.new_team()

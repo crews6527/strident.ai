@@ -198,6 +198,35 @@ class OllamaFixTests(unittest.TestCase):
             self.assertEqual(rewritten["request_timeout"], 7)
             self.assertEqual(rewritten["model"], "qwen3.5:2b")
 
+    def test_defaults_migration_runs_once_and_keeps_later_choices(self):
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "config.json"
+            path.write_text(json.dumps({"task_timeout": 60, "num_ctx": 4096, "model": "qwen3.5:2b"}))
+            first = load(path)
+            self.assertEqual((first["task_timeout"], first["num_ctx"]), (300, 8192))
+            self.assertEqual(json.loads(path.read_text())["settings_revision"], 2)
+            # A choice made afterwards must survive later loads.
+            stored = json.loads(path.read_text())
+            stored["num_predict"] = 512
+            stored["num_ctx"] = 4096
+            path.write_text(json.dumps(stored))
+            again = load(path)
+            self.assertEqual(again["num_predict"], 512)
+            self.assertEqual(again["num_ctx"], 4096)
+            self.assertEqual(json.loads(path.read_text())["num_predict"], 512)
+
+    def test_marked_config_keeps_values_equal_to_former_defaults(self):
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "config.json"
+            path.write_text(json.dumps({"settings_revision": 2, "task_timeout": 60,
+                                        "model_timeout": 45, "model": "qwen3.5:2b"}))
+            value = load(path)
+            self.assertEqual((value["task_timeout"], value["model_timeout"]), (60, 45))
+
+    def test_unknown_settings_revision_is_rejected(self):
+        with self.assertRaises(ValueError):
+            validate({"settings_revision": 3})
+
     def test_direct_model_diagnostic_completes_without_tools(self):
         with server_for() as (address, captured):
             config = validate({"ollama_url": address, "model": "qwen3.5:2b", "task_timeout": 5})

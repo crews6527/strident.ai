@@ -7,6 +7,7 @@ from urllib.parse import urlsplit
 
 DEFAULTS = {
     "schema_version": 1,
+    "settings_revision": 2,  # bumped when shipped defaults migrate; gates repeat migration
     "ollama_url": "http://127.0.0.1:11434",
     "model": "",
     "text_model": "",
@@ -41,6 +42,8 @@ def validate(data: dict) -> dict:
     result = DEFAULTS | data
     if result["schema_version"] != 1:
         raise ValueError("Unsupported configuration version.")
+    if type(result["settings_revision"]) is not int or result["settings_revision"] not in {1, 2}:
+        raise ValueError("Unsupported settings revision.")
     url = urlsplit(result["ollama_url"])
     if url.scheme != "http" or url.hostname not in {"127.0.0.1", "localhost", "::1"}:
         raise ValueError("Ollama must use a local HTTP address (localhost or 127.0.0.1).")
@@ -95,19 +98,26 @@ def load(path: Path | None = None) -> dict:
     path = path or config_path()
     if not path.exists():
         return validate({})
-    data = validate(json.loads(path.read_text(encoding="utf-8-sig")))
+    raw = json.loads(path.read_text(encoding="utf-8-sig"))
+    if not isinstance(raw, dict):
+        raise ValueError("Configuration must be a JSON object.")
+    data = validate(raw)
+    changed = False
     if data["assistant_name"] == "Studio":
         data["assistant_name"] = "Strident"
-        save(data, path)
+        changed = True
     # Move former shipped defaults to the current ones once: a cold 2-3 GB model load
     # can exceed the old 45s first-frame wait, and the old 4096-token context left no
-    # room for the request. Values the user set to anything else are preserved.
-    changed = False
-    for key, former, current in (("model_timeout", 45, 240), ("task_timeout", 60, 300),
-                                 ("num_ctx", 4096, 8192), ("num_predict", 512, 1024)):
-        if data.get(key) == former:
-            data[key] = current
-            changed = True
+    # room for the request. The revision marker stops this from re-raising a value the
+    # user chose later (for example 512 output tokens). Nothing else is preserved over.
+    if raw.get("settings_revision", 1) < 2:
+        for key, former, current in (("model_timeout", 45, 240), ("task_timeout", 60, 300),
+                                     ("num_ctx", 4096, 8192), ("num_predict", 512, 1024)):
+            if data.get(key) == former:
+                data[key] = current
+                changed = True
+        if changed:
+            data["settings_revision"] = 2
     if changed:
         save(data, path)
     return data

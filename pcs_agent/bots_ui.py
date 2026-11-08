@@ -191,6 +191,7 @@ class BotsPage(QWidget):
         self.status.setText("New team draft. Add bots, then Save team.")
 
     def add_bot(self):
+        self.apply_fields()
         if len(self.agents) >= 6:
             self.status.setText("A team holds up to 6 bots.")
             return
@@ -199,6 +200,7 @@ class BotsPage(QWidget):
         self.render_roster(len(self.agents) - 1)
 
     def remove_bot(self):
+        self.apply_fields()
         index = self.roster.currentRow()
         if not 0 <= index < len(self.agents):
             return
@@ -207,6 +209,7 @@ class BotsPage(QWidget):
         self.status.setText("Bot removed from this draft. Save team to persist it.")
 
     def move_bot(self, delta):
+        self.apply_fields()
         index = self.roster.currentRow()
         target = index + delta
         if not (0 <= index < len(self.agents) and 0 <= target < len(self.agents)):

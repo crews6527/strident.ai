@@ -1,2 +1,2 @@
 """Strident.AI: isolated task console release candidate."""
-__version__ = "3.3.6"
+__version__ = "3.3.7"

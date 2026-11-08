@@ -52,16 +52,60 @@ def tool_names(command):
 # because it mentions a website, product or file.
 ACTION_VERBS = re.compile(r"\b(?:open|launch|visit|go to|read|fetch|download|upload|post|send|save|update|delete|remove|remember|forget|export|queue|prepare|install|check|search|look up|find|list|show|run|start)\b")
 TEXT_VERBS = re.compile(r"^(?:write|draft|rewrite|edit|summarize|summarise|explain|describe|translate|create|make|generate|compose|brainstorm|outline|improve|review|critique|reply|respond|tell|give|suggest)\b")
+# Action verbs that a tool in this application can actually perform, so a writing
+# request with an added explicit clause ("... and save the draft") keeps its tools.
+# A clause naming an action with no matching tool stays text-only instead of
+# failing an action the assistant cannot carry out.
+SIDE_EFFECT_TOOLS = {
+    "save": {"store_save_draft", "memory_save"},
+    "draft": {"store_save_draft"},
+    "update": {"store_save_draft"},
+    "export": {"store_export_listing"},
+    "queue": {"instagram_prepare"},
+    "prepare": {"instagram_prepare"},
+    "post": {"instagram_prepare"},
+    "open": {"open_app", "open_url", "open_store"},
+    "launch": {"open_app"},
+    "visit": {"open_url"},
+    "remember": {"memory_save"},
+    "forget": {"memory_forget"},
+}
+CLAUSE = re.compile(r"\s+(?:and|then|also)\s+|\s*;\s*|\s*,\s*")
+
+
+def _plain(command):
+    """Lower-case text without polite prefixes, shared by routing checks."""
+    text = str(command).casefold().strip()
+    for _ in range(3):
+        text = re.sub(r"^(?:strident(?:\.ai)?[, ]+|please\s+|(?:can|could|would|will) you\s+(?:please\s+)?)", "", text)
+    return text
 
 
 def action_intent(command):
     """True only when the request asks for an action, not merely mentions a topic."""
-    text = command.casefold().strip()
-    for _ in range(3):
-        text = re.sub(r"^(?:strident(?:\.ai)?[, ]+|please\s+|(?:can|could|would|will) you\s+(?:please\s+)?)", "", text)
+    text = _plain(command)
     if TEXT_VERBS.match(text):
         return False
     return bool(ACTION_VERBS.search(text))
+
+
+def explicit_action(command, tools):
+    """True when a writing request adds an action clause that an offered tool can serve.
+
+    Keeps "Write website copy" text-only while "Review my listing and save the draft"
+    keeps the draft tool, so an explicit request to change saved data is not answered
+    with text alone.
+    """
+    text = _plain(command)
+    if not TEXT_VERBS.match(text) or not tools:
+        return False
+    if re.search(r"\bdraft (?:a |the |my )?(?:product )?listing\b", text) and "store_save_draft" in tools:
+        return True
+    for clause in CLAUSE.split(text)[1:]:
+        for verb, names in SIDE_EFFECT_TOOLS.items():
+            if re.search(rf"\b{verb}\b", clause) and names & tools:
+                return True
+    return False
 
 
 def direct_plan(command):
