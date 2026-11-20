@@ -25,6 +25,19 @@ class Ollama:
         self.config = config
         self.base = config["ollama_url"].rstrip("/")
 
+    @staticmethod
+    def _timeout_message(path, seconds, phase):
+        if path == "/api/chat" and phase == "waiting for the server response":
+            hint = (" The first response includes loading the model, so a cold model can take longer "
+                    "than this. Raise 'First model response wait' in Settings if the model was still "
+                    "loading, then run Test-Ollama.cmd to check the selected model directly.")
+        elif path == "/api/chat":
+            hint = (" This long gap came after output started. Run Test-Ollama.cmd to check the "
+                    "selected model directly and review its thinking controls before changing models.")
+        else:
+            hint = " Run Test-Ollama.cmd to check the selected model directly."
+        return f"Ollama {path} timed out after {seconds:g}s while {phase}.{hint}"
+
     @contextmanager
     def _errors(self, path, seconds, phase):
         try:
@@ -43,10 +56,10 @@ class Ollama:
             ) from exc
         except urllib.error.URLError as exc:
             if isinstance(exc.reason, (TimeoutError, socket.timeout)):
-                raise RuntimeError(f"Ollama {path} timed out after {seconds:g}s while {phase}. Run Test-Ollama.cmd to check the selected model directly.") from exc
+                raise RuntimeError(self._timeout_message(path, seconds, phase)) from exc
             raise RuntimeError(f"Cannot connect to Ollama at {self.base} during {path}: {exc.reason}. Open Ollama and refresh models in Settings.") from exc
         except (TimeoutError, socket.timeout) as exc:
-            raise RuntimeError(f"Ollama {path} timed out after {seconds:g}s while {phase}. Run Test-Ollama.cmd to check the selected model directly.") from exc
+            raise RuntimeError(self._timeout_message(path, seconds, phase)) from exc
 
     def _open(self, path, payload=None, timeout=None):
         data = json.dumps(payload).encode() if payload is not None else None

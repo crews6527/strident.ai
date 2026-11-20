@@ -7,7 +7,7 @@ from urllib.parse import urlsplit
 
 DEFAULTS = {
     "schema_version": 1,
-    "settings_revision": 2,  # bumped when shipped defaults migrate; gates repeat migration
+    "settings_revision": 3,  # bumped when shipped defaults migrate; gates repeat migration
     "ollama_url": "http://127.0.0.1:11434",
     "model": "",
     "text_model": "",
@@ -42,7 +42,7 @@ def validate(data: dict) -> dict:
     result = DEFAULTS | data
     if result["schema_version"] != 1:
         raise ValueError("Unsupported configuration version.")
-    if type(result["settings_revision"]) is not int or result["settings_revision"] not in {1, 2}:
+    if type(result["settings_revision"]) is not int or result["settings_revision"] not in {1, 2, 3}:
         raise ValueError("Unsupported settings revision.")
     url = urlsplit(result["ollama_url"])
     if url.scheme != "http" or url.hostname not in {"127.0.0.1", "localhost", "::1"}:
@@ -110,14 +110,23 @@ def load(path: Path | None = None) -> dict:
     # can exceed the old 45s first-frame wait, and the old 4096-token context left no
     # room for the request. The revision marker stops this from re-raising a value the
     # user chose later (for example 512 output tokens). Nothing else is preserved over.
-    if raw.get("settings_revision", 1) < 2:
+    revision = raw.get("settings_revision", 1)
+    if revision < 2:
         for key, former, current in (("model_timeout", 45, 240), ("task_timeout", 60, 300),
                                      ("num_ctx", 4096, 8192), ("num_predict", 512, 1024)):
             if data.get(key) == former:
                 data[key] = current
                 changed = True
-        if changed:
-            data["settings_revision"] = 2
+    # 3.3.4 installations kept a 120s first-response wait and a 180s worker wait. The
+    # model metadata call succeeds but generation is aborted before it starts, so those
+    # shipped values migrate like the others; the revision stops a later choice repeating.
+    if revision < 3:
+        for key, former, current in (("model_timeout", 120, 240), ("task_timeout", 180, 300)):
+            if data.get(key) == former:
+                data[key] = current
+                changed = True
+    if changed:
+        data["settings_revision"] = 3
     if changed:
         save(data, path)
     return data

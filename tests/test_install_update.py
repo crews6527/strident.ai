@@ -90,6 +90,9 @@ class InstallationTests(unittest.TestCase):
         self.assertEqual(result['route'],'compliance checks')
         self.assertFalse(result['will_call_ollama'])
         self.assertIn('no automatic GitHub sync',result['source_origin'])
+        self.assertTrue(result['settings_file'].endswith('config.json'))
+        self.assertEqual(result['data_dir'],config['data_dir'])
+        self.assertEqual(result['workspace'],config['workspace'])
         self.assertNotIn('command',result)
         self.assertEqual(installation_report(command='Hello',config=config)['route'],'model')
 

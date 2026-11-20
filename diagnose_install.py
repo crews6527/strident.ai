@@ -23,6 +23,8 @@ def installation_report(root=None, command='Check compliance', config=None):
     target = request_url(command, config['store_url'])
     direct = None if target else direct_plan(command)
     return {'version': __version__, 'source_folder': str(root), 'python': sys.executable,
+            'settings_file': str(config_path()), 'data_dir': config['data_dir'],
+            'workspace': config['workspace'],
             'source_origin': 'local extracted/installed files; no automatic GitHub sync',
             'runtime_sha256': hashlib.sha256((root / 'pcs_agent/runtime.py').read_bytes()).hexdigest(),
             'command_sha256': hashlib.sha256(command.encode()).hexdigest(), 'command_characters': len(command),

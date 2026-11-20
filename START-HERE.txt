@@ -1,4 +1,4 @@
-STRIDENT.AI 3.3.7 DESKTOP UPDATE
+STRIDENT.AI 3.3.8 DESKTOP UPDATE
 
 Windows: Install-Strident.cmd, then Launch-Strident.cmd.
 Mac: In Terminal, enter the extracted app folder, then run:
@@ -18,5 +18,8 @@ and saved agent teams are available on the Agent teams page or with /bots.
 3.3.7: a writing request with an explicit save/update clause keeps its action tool;
 the one-time default migration no longer re-raises a later 512-token output or
 4096-token context choice; the Agent teams page keeps unsaved bot edits.
+3.3.8: 3.3.4 installations migrate their 120-second model wait to 240 seconds
+and 180-second worker wait to 300 seconds once; a timeout message names the
+setting to raise; the phone settings page allows the same waits as desktop.
 
 Passing automated checks does not verify your installed Ollama model.

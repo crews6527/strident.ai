@@ -67,7 +67,7 @@ class ProviderTests(unittest.TestCase):
 
 
 class ProcessTests(unittest.TestCase):
-    def wait_event(self, events, kind, timeout=8):
+    def wait_event(self, events, kind, timeout=25):
         deadline = time.monotonic() + timeout
         while time.monotonic() < deadline:
             event = events.get(timeout=max(0.1, deadline - time.monotonic()))

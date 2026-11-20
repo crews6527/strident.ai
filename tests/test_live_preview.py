@@ -83,6 +83,15 @@ class PreviewTests(unittest.TestCase):
             code,_=self.request('/api/config',{'model_timeout':30})
         self.assertEqual(code,200);save.assert_called_once();self.assertEqual(self.config['model_timeout'],30)
 
+class WebSettingsPageTests(unittest.TestCase):
+    def test_phone_settings_allow_the_configured_waits(self):
+        page = (Path(__file__).resolve().parents[1] / "web" / "index.html").read_text(encoding="utf-8")
+        self.assertIn('name="model_timeout" type="number" min="2" max="600"', page)
+        self.assertIn('name="task_timeout" type="number" min="5" max="600"', page)
+        self.assertNotIn("Model socket waits remain 45 seconds", page)
+        self.assertIn("loading the model", page)
+
+
 class SupervisionTests(unittest.TestCase):
     def wait_result(self,events,seconds):
         deadline=time.monotonic()+seconds

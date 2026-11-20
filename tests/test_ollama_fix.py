@@ -113,13 +113,17 @@ class OllamaFixTests(unittest.TestCase):
         with server_for(header_delay=0.15) as (address, captured):
             config = validate({"ollama_url": address, "model": "qwen3.5:2b"})
             config.update(model_timeout=0.03)
-            with self.assertRaisesRegex(RuntimeError, r"/api/chat timed out.*waiting for the server"):
+            with self.assertRaisesRegex(RuntimeError, r"/api/chat timed out.*waiting for the server") as caught:
                 Ollama(config).chat([], [], lambda e: None)
+            self.assertIn("First model response wait", str(caught.exception))
+            self.assertIn("loading the model", str(caught.exception))
 
     def test_stream_timeout_identifies_output_wait_and_preserves_deltas(self):
-        with server_for(body_delay=0.15) as (address, captured):
+        # Keep the initial connection wait well above localhost scheduling jitter so
+        # this asserts a post-output stall instead of occasionally a first-response one.
+        with server_for(body_delay=2.0) as (address, captured):
             config = validate({"ollama_url": address, "model": "qwen3.5:2b"})
-            config.update(model_timeout=0.04)
+            config.update(model_timeout=1.0)
             events = []
             with self.assertRaisesRegex(RuntimeError, r"/api/chat timed out.*waiting for model output"):
                 Ollama(config).chat([], [], events.append)
@@ -204,7 +208,7 @@ class OllamaFixTests(unittest.TestCase):
             path.write_text(json.dumps({"task_timeout": 60, "num_ctx": 4096, "model": "qwen3.5:2b"}))
             first = load(path)
             self.assertEqual((first["task_timeout"], first["num_ctx"]), (300, 8192))
-            self.assertEqual(json.loads(path.read_text())["settings_revision"], 2)
+            self.assertEqual(json.loads(path.read_text())["settings_revision"], 3)
             # A choice made afterwards must survive later loads.
             stored = json.loads(path.read_text())
             stored["num_predict"] = 512
@@ -214,6 +218,28 @@ class OllamaFixTests(unittest.TestCase):
             self.assertEqual(again["num_predict"], 512)
             self.assertEqual(again["num_ctx"], 4096)
             self.assertEqual(json.loads(path.read_text())["num_predict"], 512)
+
+    def test_334_waits_migrate_once_and_keep_later_choices(self):
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "config.json"
+            path.write_text(json.dumps({"model_timeout": 120, "task_timeout": 180,
+                                        "num_ctx": 4096, "num_predict": 512, "model": "qwen3.5:2b"}))
+            first = load(path)
+            self.assertEqual((first["model_timeout"], first["task_timeout"]), (240, 300))
+            self.assertEqual((first["num_ctx"], first["num_predict"]), (8192, 1024))
+            self.assertEqual(json.loads(path.read_text())["settings_revision"], 3)
+            stored = json.loads(path.read_text())
+            stored["model_timeout"] = 120
+            path.write_text(json.dumps(stored))
+            self.assertEqual(load(path)["model_timeout"], 120)
+
+    def test_revision_3_keeps_a_deliberate_120_second_wait(self):
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "config.json"
+            path.write_text(json.dumps({"settings_revision": 3, "model_timeout": 120,
+                                        "task_timeout": 180, "model": "qwen3.5:2b"}))
+            value = load(path)
+            self.assertEqual((value["model_timeout"], value["task_timeout"]), (120, 180))
 
     def test_marked_config_keeps_values_equal_to_former_defaults(self):
         with tempfile.TemporaryDirectory() as folder:
@@ -225,7 +251,7 @@ class OllamaFixTests(unittest.TestCase):
 
     def test_unknown_settings_revision_is_rejected(self):
         with self.assertRaises(ValueError):
-            validate({"settings_revision": 3})
+            validate({"settings_revision": 4})
 
     def test_direct_model_diagnostic_completes_without_tools(self):
         with server_for() as (address, captured):

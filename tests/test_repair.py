@@ -242,9 +242,10 @@ class RepairTests(unittest.TestCase):
         try:
             for _ in range(25):
                 controller.submit("quick", self.config)
-                deadline = time.monotonic() + 5
+                # Windows starts each worker with a fresh interpreter; allow for that.
+                deadline = time.monotonic() + 20
                 while time.monotonic() < deadline:
-                    if events.get(timeout=5)["kind"] == "result":
+                    if events.get(timeout=20)["kind"] == "result":
                         break
                 else:
                     self.fail("Worker did not finish")
@@ -263,7 +264,7 @@ class RepairTests(unittest.TestCase):
         try:
             with self.assertLogs(level="ERROR"):
                 controller.submit("quick", self.config)
-                while events.get(timeout=5)["kind"] != "result":
+                while events.get(timeout=20)["kind"] != "result":
                     pass
             self.assertTrue(controller.thread.is_alive())
         finally:

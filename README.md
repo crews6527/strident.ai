@@ -1,6 +1,10 @@
-# Desktop update (3.3.7)
+# Desktop update (3.3.8)
 
 See [Windows and Mac launch instructions and live acceptance checks](docs/desktop-recovery.md). This update prevents unhandled Python callbacks from aborting Qt, adds Mac launchers, answers text requests without requiring tool use, gives the model a larger first-response wait, context and reply budget, journals streamed text in batches, and adds saved agent teams (Agent teams page, `/bots`). Real model generation on your computer still requires live verification.
+
+## 3.3.8 fixes
+
+Configurations used by 3.3.4 installations migrate their shipped 120-second first response wait to 240 seconds and their 180-second worker inactivity wait to 300 seconds once, so an upgrade no longer keeps timing out before the model can answer. The first-response timeout message now names the setting that controls it and says that the wait includes loading the model, and the phone settings page allows the same 2-600 second waits as the desktop app instead of capping the wait at 120 seconds.
 
 ## 3.3.7 fixes
 
@@ -20,19 +24,19 @@ installed local image API. See [setup and verification limits](docs/generative-c
 
 Read docs/service-readiness.md for this release. Start the isolated environment with Live-Test.cmd after Install-Strident.cmd. Create the first administrator on the setup form. No default password is provided. Administrator-created users have isolated writing workspaces and working login/logout.
 
-# Strident.AI 3.3.0
+# Earlier Strident.AI 3.3.0 update
 
 This update repairs the original desktop agent's task supervision and adds a browser console, durable task traces with explicit retry/export, and private phone access through Tailscale. Existing Store, Memory, Website, coding and CurbSentry adapter pages remain available.
 
 Start with [START-HERE.txt](START-HERE.txt). To update an existing Windows installation, extract the package separately, close the installed app, then run `Apply-Strident-Update.cmd`. To install a new copy, run `Install-Strident.cmd`. The update backs up source and rolls source back if verification fails. It does not replace your personal configuration or database.
 
-The former whole-task timeout is now a **worker inactivity deadline** (`task_timeout`, default 300 seconds). Actual model frames, tool results and worker stage transitions renew it. Parent-generated waiting notices do not. Before the first frame arrives the model is given `model_timeout` (default 240 seconds, bounded to 600) so a cold model load or a reasoning model that emits thinking first is not reported as a fault; after frames arrive, a gap longer than a quarter of that budget, capped at 90 seconds, stops the wait and reports the socket error. A separate configurable 900-second overall ceiling (`max_task_seconds`) bounds a task even while it is making progress. Existing saved values from the former shipped defaults migrate once; other chosen values are kept. Settings labels expose these controls.
+The former whole-task timeout is now a **worker inactivity deadline** (`task_timeout`, default 300 seconds). Actual model frames, tool results and worker stage transitions renew it. Parent-generated waiting notices do not. Before the first frame arrives the model is given `model_timeout` (default 240 seconds, bounded to 600) so a cold model load or a reasoning model that emits thinking first is not reported as a fault; after frames arrive, a gap longer than a quarter of that budget, capped at 90 seconds, stops the wait and reports the socket error. A separate configurable 900-second overall ceiling (`max_task_seconds`) bounds a task even while it is making progress. Existing saved values from the former shipped defaults migrate once, including the 120-second first response and 180-second worker waits 3.3.4 installations kept; other chosen values are kept. Settings labels expose these controls.
 
 Click **Live preview / phone** for the local browser console, or use `Live-Preview.cmd` with the desktop app closed. For the phone, close Strident, run `Enable-Phone.cmd`, reopen Strident, and enable the preview. Keep the PC awake. See [phone setup and privacy](docs/live-preview.md) and the [repair report](docs/repair-report.md). This update does not publish the agent at `strident.ai.42web.io` and does not give ChatGPT automatic remote access to your PC.
 
 ## Existing workflows and compatibility
 
-Strident is a Windows desktop assistant for Prompt Copy Studio. It uses Python 3.12, PyQt6 and a locally installed Ollama model. Version 3.2.3 logs the actual build, local source folder and selected route before every task. Check compliance explicitly runs available website/product checks without Ollama. Startup does not automatically download or synchronize GitHub source. It retains the 3.2.1 PDF dependency patch and the Coding page. Direct website commands and polite basic commands continue to bypass model inference. Browser handoff is reported separately from verified page rendering. The cleaned source excludes old release files, duplicate uploads and bundled development environments.
+Strident is a Windows desktop assistant for Prompt Copy Studio. It uses Python 3.12, PyQt6 and a locally installed Ollama model. Every task logs the actual build, local source folder and selected route before it starts. Check compliance explicitly runs available website/product checks without Ollama. Startup does not automatically download or synchronize GitHub source. It retains the 3.2.1 PDF dependency patch and the Coding page. Direct website commands and polite basic commands continue to bypass model inference. Browser handoff is reported separately from verified page rendering. The cleaned source excludes old release files, duplicate uploads and bundled development environments.
 
 ## Install and launch
 
@@ -94,7 +98,7 @@ Application source is covered by [LICENSE.md](LICENSE.md). Dependencies have the
 
 ## Update the existing installation
 
-Extract the package separately, close Strident including its tray instance, run Apply-Strident-Update.cmd and select the existing folder containing main.py and .venv. The updater backs up source, verifies the installed copy and rolls source back on failure. Settings and databases are excluded; installed pip dependencies are not rolled back. Launch the selected folder and confirm Strident.AI 3.2.3 in the title. Desktop shortcuts now include the version.
+Extract the package separately, close Strident including its tray instance, run Apply-Strident-Update.cmd and select the existing folder containing main.py and .venv. The updater backs up source, verifies the installed copy and rolls source back on failure. Settings and databases are excluded; installed pip dependencies are not rolled back. Launch the selected folder and confirm the build and source folder in the task log header, for example `Strident.AI 3.3.8 | Source folder: ...`. The desktop shortcut points at the folder whose installer created it.
 
 Check-Strident.cmd saves Downloads/Strident_Diagnostics.json with actual build/route evidence and a bounded text-only test of the exact selected model. Use --offline for no model calls or --command-file path.txt to inspect a supplied task route. The task text/history and keys are omitted from the diagnostic.
 

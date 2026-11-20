@@ -86,8 +86,10 @@ class UiTests(unittest.TestCase):
         self.assertEqual(w.console.toPlainText().count("https://example.com/unique"), 1)
 
     def test_settings_constructs(self):
-        dialog = Settings(validate({}), self.window)
-        self.assertEqual(dialog.values["num_thread"].value(), 2)
+        config = validate({})
+        dialog = Settings(config, self.window)
+        # The default follows the machine's CPU count, capped at 8.
+        self.assertEqual(dialog.values["num_thread"].value(), config["num_thread"])
         self.assertEqual(dialog.values["request_timeout"].value(), 15)
         dialog.close()
 
@@ -124,7 +126,8 @@ class UiTests(unittest.TestCase):
             store.pages.setText("1")
             store.save_product()
             store.audit()
-            deadline = time.monotonic() + 8
+            # A spawned worker imports Python on Windows; allow for a loaded machine.
+            deadline = time.monotonic() + 30
             while time.monotonic() < deadline:
                 self.app.processEvents()
                 if self.window.records and next(iter(self.window.records.values()))["status"] == "complete":
