@@ -2,6 +2,10 @@
 
 See [Windows and Mac launch instructions and live acceptance checks](docs/desktop-recovery.md). This update prevents unhandled Python callbacks from aborting Qt, adds Mac launchers, answers text requests without requiring tool use, gives the model a larger first-response wait, context and reply budget, journals streamed text in batches, and adds saved agent teams (Agent teams page, `/bots`). Real model generation on your computer still requires live verification.
 
+## Build version
+
+The build identifies itself with `pcs_agent.__version__`. The console title, the task log, `apply_update.py` and Check-Strident (`diagnose_install.py`) read that constant rather than this page. [CHANGELOG.md](CHANGELOG.md) records every release, the current release is tagged `v3.3.8` in Git, and Check-Strident fails when the installed constant and the newest changelog entry disagree.
+
 ## 3.3.8 fixes
 
 Configurations used by 3.3.4 installations migrate their shipped 120-second first response wait to 240 seconds and their 180-second worker inactivity wait to 300 seconds once, so an upgrade no longer keeps timing out before the model can answer. The first-response timeout message now names the setting that controls it and says that the wait includes loading the model, and the phone settings page allows the same 2-600 second waits as the desktop app instead of capping the wait at 120 seconds.

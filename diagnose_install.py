@@ -6,7 +6,7 @@ import json
 from pathlib import Path
 import re
 import sys
-from pcs_agent import __version__
+from pcs_agent import __version__, changelog_entry
 from pcs_agent.brain import direct_plan
 from pcs_agent.compliance import request_url
 from pcs_agent.config import config_path, validate
@@ -22,6 +22,7 @@ def installation_report(root=None, command='Check compliance', config=None):
         config = validate(json.loads(settings.read_text(encoding='utf-8')) if settings.exists() else {})
     target = request_url(command, config['store_url'])
     direct = None if target else direct_plan(command)
+    changelog_version, changelog_date = changelog_entry(root)
     return {'version': __version__, 'source_folder': str(root), 'python': sys.executable,
             'settings_file': str(config_path()), 'data_dir': config['data_dir'],
             'workspace': config['workspace'],
@@ -33,7 +34,10 @@ def installation_report(root=None, command='Check compliance', config=None):
             'selected_model': config['model'], 'ollama_url': config['ollama_url'],
             'model_timeout': config['model_timeout'], 'task_timeout': config['task_timeout'],
             'task_timeout_semantics':'worker inactivity, renewed by actual progress',
-            'max_task_seconds':config.get('max_task_seconds',900)}
+            'max_task_seconds':config.get('max_task_seconds',900),
+            'version_source': 'pcs_agent/__init__.py:__version__',
+            'changelog_version': changelog_version, 'changelog_date': changelog_date,
+            'version_matches_changelog': changelog_version == __version__}
 
 
 def collect_model_evidence(config):
@@ -78,6 +82,8 @@ def main():
     report['check_compliance_bypasses_model'] = installation_report(config=config)['will_call_ollama'] is False
     fixture = Path(__file__).parent / 'tests/fixtures/compliance_request.txt'
     report['full_checklist_bypasses_model'] = installation_report(command=fixture.read_text(encoding='utf-8'), config=config)['will_call_ollama'] is False
+    print('BUILD ' + report['version'] + ': ' + ('matches CHANGELOG entry ' + str(report['changelog_version'])
+          if report['version_matches_changelog'] else 'does not match CHANGELOG.md; reinstall the verified package'), flush=True)
     print(json.dumps(report, indent=2), flush=True)
     if not args.offline:
         report['model_evidence'] = collect_model_evidence(config)
@@ -87,7 +93,8 @@ def main():
     args.output.write_text(json.dumps(report, indent=2) + '\n', encoding='utf-8')
     print('Saved: ' + str(args.output), flush=True)
     print('The diagnostic contains build/route/model results, not your command text, history or settings keys.', flush=True)
-    return 0 if report['check_compliance_bypasses_model'] and report['full_checklist_bypasses_model'] else 1
+    return 0 if (report['check_compliance_bypasses_model'] and report['full_checklist_bypasses_model']
+                 and report['version_matches_changelog']) else 1
 
 
 if __name__ == '__main__':
