@@ -5,7 +5,46 @@ on:
 permissions:
   contents: read
 jobs:
+  manifest:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Check the committed manifest
+        run: |
+          python3 - <<'PY'
+          import pathlib
+          import subprocess
+          import sys
+
+          import apply_update
+
+          try:
+              listed = apply_update.manifest_files(pathlib.Path('.'))
+          except ValueError as error:
+              sys.exit('SHA256SUMS.txt is out of date: %s' % error)
+          except OSError as error:
+              sys.exit('SHA256SUMS.txt lists a file that is missing: %s' % error)
+          listed.pop('SHA256SUMS.txt')  # the manifest cannot hash itself
+          tracked = subprocess.run(
+              ['git', 'ls-files', '-z'], check=True, capture_output=True, text=True
+          ).stdout.split('\0')
+          shipped = {name for name in tracked
+                     if name and name != 'SHA256SUMS.txt' and apply_update.source_path_allowed(name)}
+          missing = sorted(shipped - set(listed))
+          extra = sorted(set(listed) - shipped)
+          if missing or extra:
+              print('SHA256SUMS.txt does not match the tracked source tree.')
+              for name in missing:
+                  print('  tracked but not listed: ' + name)
+              for name in extra:
+                  print('  listed but not tracked: ' + name)
+              sys.exit(1)
+          print('SHA256SUMS.txt covers all %d tracked source files.' % len(listed))
+          PY
   verify:
+    needs: manifest
     strategy:
       fail-fast: false
       matrix:
