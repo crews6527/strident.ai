@@ -13,6 +13,23 @@ import uuid
 from pcs_agent import __version__
 
 SOURCE = Path(__file__).resolve().parent
+SHIPPED_TOP_LEVEL_DIRS = {'pcs_agent', 'assets', 'diagnostics', 'docs', 'licenses', 'tests', 'web'}
+SHIPPED_TOP_LEVEL_SUFFIXES = {'.py', '.cmd', '.ps1', '.command', '.md', '.txt'}
+PREVIEW_ASSETS = {'web/index.html', 'web/app.js', 'web/style.css'}
+
+
+def source_path_allowed(relative):
+    """Whether a repository path is part of the shipped, hashed source package."""
+    path = Path(relative)
+    if not relative or path.is_absolute() or '..' in path.parts or '\\' in relative or ':' in relative:
+        return False
+    if relative == '.gitignore':
+        return True
+    if len(path.parts) > 1:
+        if path.parts[0] not in SHIPPED_TOP_LEVEL_DIRS:
+            return False
+        return path.parts[0] != 'web' or relative in PREVIEW_ASSETS
+    return path.suffix in SHIPPED_TOP_LEVEL_SUFFIXES and not path.name.startswith('.')
 
 
 def manifest_files(source):
@@ -23,11 +40,8 @@ def manifest_files(source):
         path = Path(relative)
         if path.is_absolute() or '..' in path.parts or relative in files:
             raise ValueError('Invalid package path.')
-        if (len(path.parts) > 1 and path.parts[0] not in {'pcs_agent', 'assets', 'docs', 'licenses', 'tests', 'web'}) or (len(path.parts) == 1 and (path.suffix not in {'.py', '.cmd', '.ps1', '.md', '.txt'} or path.name.startswith('.'))):
-            if relative != '.gitignore':
-                raise ValueError('Package contains a non-source or private path: ' + relative)
-        if path.parts[0] == 'web' and relative not in {'web/index.html', 'web/app.js', 'web/style.css'}:
-            raise ValueError('Unexpected preview asset path: ' + relative)
+        if not source_path_allowed(relative):
+            raise ValueError('Package contains a non-source or private path: ' + relative)
         if not (source / path).resolve().is_relative_to(source.resolve()):
             raise ValueError('Package path escapes the source folder.')
         if hashlib.sha256((source / path).read_bytes()).hexdigest() != digest:

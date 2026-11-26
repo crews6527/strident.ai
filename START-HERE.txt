@@ -1,4 +1,4 @@
-STRIDENT.AI 3.3.8 DESKTOP UPDATE
+STRIDENT.AI 3.3.9 DESKTOP UPDATE
 
 Windows: Install-Strident.cmd, then Launch-Strident.cmd.
 Mac: In Terminal, enter the extracted app folder, then run:
@@ -21,5 +21,8 @@ the one-time default migration no longer re-raises a later 512-token output or
 3.3.8: 3.3.4 installations migrate their 120-second model wait to 240 seconds
 and 180-second worker wait to 300 seconds once; a timeout message names the
 setting to raise; the phone settings page allows the same waits as desktop.
+3.3.9: Apply-Strident-Update accepts the Mac launchers and diagnostics files in
+the package again; CI rejects a release whose SHA256SUMS.txt manifest no longer
+matches the source tree; the build, this file and the manifest all report 3.3.9.
 
 Passing automated checks does not verify your installed Ollama model.

@@ -6,6 +6,18 @@ and Check-Strident (`diagnose_install.py`) all read that constant. The newest en
 must match it — `tests/test_version.py` fails the build when they disagree — and each
 release is tagged `v<version>` in Git.
 
+## [3.3.9] - 2026-11-26
+
+- Apply-Strident-Update accepts the packaged Mac launchers and `diagnostics/` files again.
+  The package path rules now live in `apply_update.source_path_allowed`, which the CI
+  manifest check also uses, so the updater validates the package it ships with instead of
+  rejecting `Install-Strident.command`.
+- CI now fails when the committed `SHA256SUMS.txt` manifest drifts from the tracked
+  source tree, so a release cannot ship with stale checksums or a listed file that is
+  missing from the package.
+- The build constant, this changelog, the README, START-HERE and the integrity manifest
+  all report 3.3.9, so the console title, task-log header and Check-Strident agree.
+
 ## [3.3.8] - 2026-11-20
 
 - Configurations created by 3.3.4 migrate their shipped 120-second first-response wait to

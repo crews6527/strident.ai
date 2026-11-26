@@ -1,10 +1,14 @@
-# Desktop update (3.3.8)
+# Desktop update (3.3.9)
 
 See [Windows and Mac launch instructions and live acceptance checks](docs/desktop-recovery.md). This update prevents unhandled Python callbacks from aborting Qt, adds Mac launchers, answers text requests without requiring tool use, gives the model a larger first-response wait, context and reply budget, journals streamed text in batches, and adds saved agent teams (Agent teams page, `/bots`). Real model generation on your computer still requires live verification.
 
 ## Build version
 
-The build identifies itself with `pcs_agent.__version__`. The console title, the task log, `apply_update.py` and Check-Strident (`diagnose_install.py`) read that constant rather than this page. [CHANGELOG.md](CHANGELOG.md) records every release, the current release is tagged `v3.3.8` in Git, and Check-Strident fails when the installed constant and the newest changelog entry disagree.
+The build identifies itself with `pcs_agent.__version__`. The console title, the task log, `apply_update.py` and Check-Strident (`diagnose_install.py`) read that constant rather than this page. [CHANGELOG.md](CHANGELOG.md) records every release, the current release is tagged `v3.3.9` in Git, and Check-Strident fails when the installed constant and the newest changelog entry disagree.
+
+## 3.3.9 changes
+
+Apply-Strident-Update accepts the packaged Mac launchers and `diagnostics/` files again, so an existing installation can be updated instead of the package being rejected. CI also rejects a release whose committed `SHA256SUMS.txt` no longer matches the tracked source tree, so the integrity manifest cannot go stale unnoticed. The build, this page, START-HERE and the manifest now all report 3.3.9.
 
 ## 3.3.8 fixes
 
@@ -102,7 +106,7 @@ Application source is covered by [LICENSE.md](LICENSE.md). Dependencies have the
 
 ## Update the existing installation
 
-Extract the package separately, close Strident including its tray instance, run Apply-Strident-Update.cmd and select the existing folder containing main.py and .venv. The updater backs up source, verifies the installed copy and rolls source back on failure. Settings and databases are excluded; installed pip dependencies are not rolled back. Launch the selected folder and confirm the build and source folder in the task log header, for example `Strident.AI 3.3.8 | Source folder: ...`. The desktop shortcut points at the folder whose installer created it.
+Extract the package separately, close Strident including its tray instance, run Apply-Strident-Update.cmd and select the existing folder containing main.py and .venv. The updater backs up source, verifies the installed copy and rolls source back on failure. Settings and databases are excluded; installed pip dependencies are not rolled back. Launch the selected folder and confirm the build and source folder in the task log header, for example `Strident.AI 3.3.9 | Source folder: ...`. The desktop shortcut points at the folder whose installer created it.
 
 Check-Strident.cmd saves Downloads/Strident_Diagnostics.json with actual build/route evidence and a bounded text-only test of the exact selected model. Use --offline for no model calls or --command-file path.txt to inspect a supplied task route. The task text/history and keys are omitted from the diagnostic.
 

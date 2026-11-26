@@ -5,7 +5,7 @@ import tempfile
 import unittest
 from unittest.mock import patch, Mock
 
-from apply_update import install, manifest_files, validate_target
+from apply_update import install, manifest_files, source_path_allowed, validate_target
 from diagnose_install import installation_report, collect_model_evidence
 from pcs_agent.config import validate
 
@@ -80,6 +80,18 @@ class InstallationTests(unittest.TestCase):
         (self.target/'backups').symlink_to(outside,target_is_directory=True)
         with self.assertRaisesRegex(ValueError,'outside'):install(self.source,self.target,self.files,Mock())
         self.assertEqual(list(outside.iterdir()),[])
+
+    def test_shipped_package_manifest_and_path_policy_cover_the_real_layout(self):
+        root = Path(__file__).resolve().parent.parent
+        files = manifest_files(root)
+        self.assertIn('Install-Strident.command', files)
+        self.assertIn('diagnostics/check_startup.py', files)
+        for relative in ('Install-Strident.command', '.gitignore', 'diagnostics/check_startup.py'):
+            self.assertTrue(source_path_allowed(relative), relative)
+        for relative in ('.gitattributes', '.github/workflows/verify.yml',
+                         '.devcontainer/devcontainer.json', 'Install-Strident.cmd.cpgz',
+                         'web/other.js', 'backups/private.txt', 'config.json'):
+            self.assertFalse(source_path_allowed(relative), relative)
 
     def test_diagnostic_identifies_actual_local_build_and_explicit_route_without_inference(self):
         config=validate({'model':'qwen3.5:2b'})
