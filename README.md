@@ -6,6 +6,17 @@ See [Windows and Mac launch instructions and live acceptance checks](docs/deskto
 
 The build identifies itself with `pcs_agent.__version__`. The console title, the task log, `apply_update.py` and Check-Strident (`diagnose_install.py`) read that constant rather than this page. [CHANGELOG.md](CHANGELOG.md) records every release, the current release is tagged `v3.3.9` in Git, and Check-Strident fails when the installed constant and the newest changelog entry disagree.
 
+## Tag a release
+
+`Tag-Strident-Release.ps1` performs the release-tag step from the repository, so it does not have to be retyped. Run it from the repository root once the release commit is on `origin/strident.ai` and you can push to the repository:
+
+```powershell
+.\Tag-Strident-Release.ps1
+.\Tag-Strident-Release.ps1 -Commit c0a782b
+```
+
+It reads the version from `pcs_agent/__init__.py`, refuses to tag a commit whose build version differs, creates the annotated tag `v3.3.9` only when it is missing, pushes just `refs/tags/v3.3.9`, and confirms with `git ls-remote` that the remote reports the tag on that commit. Re-running it is safe: an existing tag is accepted only when it points at the same commit, and a tag already published at that commit is not pushed again. It creates no GitHub release page and moves no branch.
+
 ## 3.3.9 changes
 
 Apply-Strident-Update accepts the packaged Mac launchers and `diagnostics/` files again, so an existing installation can be updated instead of the package being rejected. CI also rejects a release whose committed `SHA256SUMS.txt` no longer matches the tracked source tree, so the integrity manifest cannot go stale unnoticed. The build, this page, START-HERE and the manifest now all report 3.3.9.

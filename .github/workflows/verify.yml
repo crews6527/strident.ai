@@ -80,14 +80,16 @@ jobs:
         env:
           STRIDENT_TEST_QT_PLATFORM: windows
         run: python -m unittest discover -s tests -p test_entrypoint.py -v
-      - name: Parse Windows recovery script
+      - name: Parse Windows recovery and release scripts
         if: runner.os == 'Windows'
         shell: pwsh
         run: |
-          $errors = $null
-          $tokens = $null
-          [System.Management.Automation.Language.Parser]::ParseFile((Join-Path $PWD 'Recover-Strident.ps1'), [ref]$tokens, [ref]$errors) | Out-Null
-          if ($errors.Count) { $errors | Format-List; exit 1 }
+          foreach ($file in 'Recover-Strident.ps1', 'Tag-Strident-Release.ps1') {
+            $errors = $null
+            $tokens = $null
+            [System.Management.Automation.Language.Parser]::ParseFile((Join-Path $PWD $file), [ref]$tokens, [ref]$errors) | Out-Null
+            if ($errors.Count) { $errors | Format-List; exit 1 }
+          }
       - name: Exercise Windows environment recovery
         if: runner.os == 'Windows'
         shell: pwsh
