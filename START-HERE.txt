@@ -1,4 +1,4 @@
-STRIDENT.AI 3.3.9 DESKTOP UPDATE
+STRIDENT.AI 3.3.10 DESKTOP UPDATE
 
 Windows: Install-Strident.cmd, then Launch-Strident.cmd.
 Mac: In Terminal, enter the extracted app folder, then run:
@@ -24,5 +24,8 @@ setting to raise; the phone settings page allows the same waits as desktop.
 3.3.9: Apply-Strident-Update accepts the Mac launchers and diagnostics files in
 the package again; CI rejects a release whose SHA256SUMS.txt manifest no longer
 matches the source tree; the build, this file and the manifest all report 3.3.9.
+3.3.10: "open netflix", "open youtube", "open gmail" and similar named sites go to
+the default browser instead of asking you to register an app; other names still use
+Settings > Apps, and a registered app with the same name still launches.
 
 Passing automated checks does not verify your installed Ollama model.

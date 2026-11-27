@@ -6,6 +6,18 @@ and Check-Strident (`diagnose_install.py`) all read that constant. The newest en
 must match it — `tests/test_version.py` fails the build when they disagree — and each
 release is tagged `v<version>` in Git.
 
+## [3.3.10] - 2026-11-27
+
+- `open netflix`, `open youtube`, `open gmail` and the other names in `SITE_ALIASES`
+  (`pcs_agent/tools.py`) now hand their real URL to the default browser instead of
+  stopping at "not registered. Add its executable in Settings > Apps."
+- The table is explicit and matched on the whole name only, so an ordinary word still
+  routes to desktop-app registration and a custom app registered under the same name
+  still launches its executable. A model-issued `open_app` call for a named site also
+  falls back to the browser handoff.
+- The build constant, this changelog, the README, START-HERE and the integrity manifest
+  all report 3.3.10.
+
 ## [3.3.9] - 2026-11-26
 
 - Apply-Strident-Update accepts the packaged Mac launchers and `diagnostics/` files again.

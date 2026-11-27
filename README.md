@@ -1,10 +1,10 @@
-# Desktop update (3.3.9)
+# Desktop update (3.3.10)
 
-See [Windows and Mac launch instructions and live acceptance checks](docs/desktop-recovery.md). This update prevents unhandled Python callbacks from aborting Qt, adds Mac launchers, answers text requests without requiring tool use, gives the model a larger first-response wait, context and reply budget, journals streamed text in batches, and adds saved agent teams (Agent teams page, `/bots`). Real model generation on your computer still requires live verification.
+See [Windows and Mac launch instructions and live acceptance checks](docs/desktop-recovery.md). This update makes named sites open in the default browser: `open netflix`, `open youtube` and `open gmail` no longer stop at desktop-app registration. The site list is explicit in `pcs_agent/tools.py`, an unlisted name still goes to Settings > Apps, and an app registered under the same name still launches. Real model generation on your computer still requires live verification.
 
 ## Build version
 
-The build identifies itself with `pcs_agent.__version__`. The console title, the task log, `apply_update.py` and Check-Strident (`diagnose_install.py`) read that constant rather than this page. [CHANGELOG.md](CHANGELOG.md) records every release, the current release is tagged `v3.3.9` in Git, and Check-Strident fails when the installed constant and the newest changelog entry disagree.
+The build identifies itself with `pcs_agent.__version__`. The console title, the task log, `apply_update.py` and Check-Strident (`diagnose_install.py`) read that constant rather than this page. [CHANGELOG.md](CHANGELOG.md) records every release, the current release is tagged `v3.3.10` in Git, and Check-Strident fails when the installed constant and the newest changelog entry disagree.
 
 ## Tag a release
 
@@ -14,7 +14,16 @@ The build identifies itself with `pcs_agent.__version__`. The console title, the
 .\Tag-Strident-Release.ps1
 ```
 
-No argument is needed, even when the branch tip is a later documentation commit: it reads the version from `pcs_agent/__init__.py`, then tags the commit that already carries tag `v3.3.9` or, when the tag is missing here, the commit that set `__version__ = "3.3.9"`. It refuses to tag a commit whose build version differs, creates the annotated tag only when it is missing, pushes just `refs/tags/v3.3.9`, and confirms with `git ls-remote` that the remote reports the tag on that commit. Re-running it is safe: an existing tag is accepted only when it points at that commit, and a tag already published there is not pushed again. Pass `-Commit <sha>` (and `-Version` if the build file does not carry it yet) to tag a specific commit instead. It creates no GitHub release page and moves no branch.
+No argument is needed, even when the branch tip is a later documentation commit: it reads the version from `pcs_agent/__init__.py`, then tags the commit that already carries tag `v3.3.10` or, when the tag is missing here, the commit that set `__version__ = "3.3.10"`. It refuses to tag a commit whose build version differs, creates the annotated tag only when it is missing, pushes just `refs/tags/v3.3.10`, and confirms with `git ls-remote` that the remote reports the tag on that commit. Re-running it is safe: an existing tag is accepted only when it points at that commit, and a tag already published there is not pushed again. Pass `-Commit <sha>` (and `-Version` if the build file does not carry it yet) to tag a specific commit instead. It creates no GitHub release page and moves no branch.
+
+## 3.3.10 changes
+
+`open netflix`, `open youtube`, `open gmail` and the other named sites in `SITE_ALIASES`
+now hand their real URL to the default browser instead of stopping with "not registered".
+Only an exact name in that table is treated as a site, so an ordinary word still routes to
+desktop-app registration, a custom app registered under the same name still launches its
+executable, and a model-issued `open_app` call for a named site falls back to the browser.
+The build constant, this page, START-HERE and the manifest report 3.3.10.
 
 ## 3.3.9 changes
 
@@ -116,7 +125,7 @@ Application source is covered by [LICENSE.md](LICENSE.md). Dependencies have the
 
 ## Update the existing installation
 
-Extract the package separately, close Strident including its tray instance, run Apply-Strident-Update.cmd and select the existing folder containing main.py and .venv. The updater backs up source, verifies the installed copy and rolls source back on failure. Settings and databases are excluded; installed pip dependencies are not rolled back. Launch the selected folder and confirm the build and source folder in the task log header, for example `Strident.AI 3.3.9 | Source folder: ...`. The desktop shortcut points at the folder whose installer created it.
+Extract the package separately, close Strident including its tray instance, run Apply-Strident-Update.cmd and select the existing folder containing main.py and .venv. The updater backs up source, verifies the installed copy and rolls source back on failure. Settings and databases are excluded; installed pip dependencies are not rolled back. Launch the selected folder and confirm the build and source folder in the task log header, for example `Strident.AI 3.3.10 | Source folder: ...`. The desktop shortcut points at the folder whose installer created it.
 
 Check-Strident.cmd saves Downloads/Strident_Diagnostics.json with actual build/route evidence and a bounded text-only test of the exact selected model. Use --offline for no model calls or --command-file path.txt to inspect a supplied task route. The task text/history and keys are omitted from the diagnostic.
 
