@@ -73,6 +73,18 @@ class RoutingTests(unittest.TestCase):
         self.assertEqual(direct_command("Could you please open promptcopystudio.42web.io?"),
                          ("open_url", {"url": "https://promptcopystudio.42web.io"}))
 
+    def test_named_sites_open_their_real_url(self):
+        for text, url in (("open netflix", "https://www.netflix.com"),
+                          ("Open YouTube", "https://www.youtube.com"),
+                          ("launch gmail", "https://mail.google.com"),
+                          ("Could you please open NetFlix?", "https://www.netflix.com")):
+            self.assertEqual(direct_command(text), ("open_url", {"url": url}))
+
+    def test_unknown_names_still_need_registration(self):
+        self.assertEqual(direct_command("open spotify premium"), ("open_app", {"app": "spotify premium"}))
+        self.assertEqual(direct_command("open sales report"), ("open_app", {"app": "sales report"}))
+        self.assertIsNone(direct_command("open netflix and search the web"))
+
     def test_domain_routing_preserves_executables_and_multiple_tasks(self):
         self.assertEqual(direct_command("open notepad.exe"), ("open_app", {"app": "notepad.exe"}))
         self.assertIsNone(direct_command("open example.com and open Notepad"))
@@ -152,6 +164,25 @@ class ToolTests(unittest.TestCase):
         fake.poll.return_value = 1
         with patch("pcs_agent.tools.subprocess.Popen", return_value=fake), patch("pcs_agent.tools.time.sleep"), self.assertRaises(RuntimeError):
             self.runner.open_app("sample")
+
+    def test_open_app_named_site_uses_default_browser(self):
+        with patch("pcs_agent.tools.webbrowser.open", return_value=True) as browser:
+            result = self.runner.open_app("Netflix")
+        browser.assert_called_once_with("https://www.netflix.com", new=2)
+        self.assertEqual(result["url"], "https://www.netflix.com")
+
+    def test_registered_app_wins_over_site_name(self):
+        exe = self.root / "netflix.exe"
+        exe.write_bytes(b"placeholder")
+        self.runner.config["apps"] = {"netflix": str(exe)}
+        fake = Mock(pid=9)
+        fake.poll.return_value = None
+        with patch("pcs_agent.tools.subprocess.Popen", return_value=fake) as launch, \
+                patch("pcs_agent.tools.time.sleep"), patch("pcs_agent.tools.webbrowser.open") as browser:
+            result = self.runner.open_app("netflix")
+        launch.assert_called_once()
+        browser.assert_not_called()
+        self.assertEqual(result["pid"], 9)
 
     def test_browser_failure(self):
         with patch("pcs_agent.tools.webbrowser.open", return_value=False), self.assertRaises(RuntimeError):

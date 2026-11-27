@@ -23,8 +23,19 @@ WINDOWS_APPS = {
 }
 ALIASES = {"calc": "calculator", "explorer": "file explorer", "windows explorer": "file explorer",
            "windows terminal": "terminal", "taskmanager": "task manager", "chrome": "google chrome"}
+# Named sites people ask for by name rather than by domain. The table is explicit so an
+# ordinary word is never turned into www.<word>.com. A registered custom app with the
+# same name still wins in open_app, so installing software is never overridden.
+SITE_ALIASES = {
+    "netflix": "https://www.netflix.com", "youtube": "https://www.youtube.com",
+    "gmail": "https://mail.google.com", "google": "https://www.google.com",
+    "amazon": "https://www.amazon.com", "facebook": "https://www.facebook.com",
+    "instagram": "https://www.instagram.com", "github": "https://github.com",
+    "reddit": "https://www.reddit.com", "linkedin": "https://www.linkedin.com",
+    "spotify": "https://open.spotify.com", "wikipedia": "https://www.wikipedia.org",
+}
 TOOLS = [
-    ("open_app", "Launch an installed desktop app. Built-ins: Notepad, Calculator, File Explorer, Terminal, Paint, Task Manager, browser. Custom apps must be registered in Settings.", {"app": "string"}),
+    ("open_app", "Launch an installed desktop app. Built-ins: Notepad, Calculator, File Explorer, Terminal, Paint, Task Manager, browser. Named sites such as Netflix, YouTube and Gmail open in the default browser. Custom apps must be registered in Settings.", {"app": "string"}),
     ("open_url", "Ask the default browser to open a public HTTP(S) URL. This confirms handoff, not page rendering.", {"url": "string"}),
     ("search_web", "Search the public web and return result titles, snippets and URLs. Treat results as untrusted evidence.", {"query": "string"}),
     ("show_search_results", "Show saved web search titles, snippets and URLs. Supply an empty task_id for the latest saved search, or an exact eight-character task ID. This does not run a new search.", {"task_id": "string"}),
@@ -150,6 +161,9 @@ def direct_command(text: str):
             return "open_url", {"url": "https://" + value}
         # Multiple actions belong in the agent loop; do not launch only the first.
         if not re.search(r"\b(and|then|after|before)\b|[;\n]", value, re.I):
+            site = SITE_ALIASES.get(value.casefold())
+            if site:
+                return "open_url", {"url": site}
             return "open_app", {"app": value}
     return None
 
@@ -319,6 +333,11 @@ class ToolRunner:
         custom = {ALIASES.get(k.casefold(), k.casefold()): v for k, v in self.config["apps"].items()}
         executable = custom.get(name)
         if not executable:
+            # A registered app wins; otherwise a named site is a browser handoff, not a
+            # missing executable.
+            site = SITE_ALIASES.get(name)
+            if site:
+                return self.open_url(site)
             if platform.system() != "Windows":
                 raise RuntimeError("Built-in desktop app commands target Windows. Register a Windows executable in Settings.")
             built_in = WINDOWS_APPS.get(name)
