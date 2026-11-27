@@ -5,17 +5,20 @@
 
 .DESCRIPTION
     Release-tag step for this repository, kept in source so it does not have to be
-    retyped. The script:
+    retyped. With no arguments the script:
 
-      1. reads the version from pcs_agent/__init__.py unless -Version is supplied;
-      2. resolves the release commit and refuses to tag a commit whose
-         pcs_agent/__init__.py reports a different version;
-      3. creates the annotated tag vX.Y.Z at that commit only when it is missing;
-      4. pushes just that tag ref to the remote; and
-      5. confirms with git ls-remote that the remote reports the tag on that commit.
+      1. reads the version from pcs_agent/__init__.py;
+      2. resolves the release commit from the version itself: an existing vX.Y.Z tag
+         whose build reports that version, otherwise the commit that set
+         __version__ = "X.Y.Z". A later documentation commit on the branch tip does
+         not have to be passed by hand;
+      3. refuses to tag a commit whose pcs_agent/__init__.py reports a different version;
+      4. creates the annotated tag vX.Y.Z at that commit only when it is missing;
+      5. pushes just that tag ref to the remote; and
+      6. confirms with git ls-remote that the remote reports the tag on that commit.
 
     Re-running is safe. An existing local tag is accepted only when it already points
-    at the same commit, and a tag already published at that commit is not pushed
+    at the release commit, and a tag already published at that commit is not pushed
     again. A tag that points somewhere else stops the script instead of being moved.
     The script does not create a GitHub release page and does not move any branch.
 
@@ -23,7 +26,9 @@
     Release version such as 3.3.9. Defaults to pcs_agent.__version__.
 
 .PARAMETER Commit
-    Commit the tag must point at, for example c0a782b. Defaults to HEAD.
+    Commit the tag must point at, for example c0a782b. Defaults to the release commit
+    of the current version: the commit that set __version__, or the commit an existing
+    vX.Y.Z tag already points at.
 
 .PARAMETER Remote
     Git remote that receives the tag. Defaults to origin.
@@ -40,7 +45,7 @@
 [CmdletBinding()]
 param(
     [string]$Version = '',
-    [string]$Commit = 'HEAD',
+    [string]$Commit = '',
     [string]$Remote = 'origin'
 )
 
@@ -50,10 +55,46 @@ function Get-RemoteTagCommit {
     param([string]$Name)
     $lines = @(& git ls-remote $Remote "refs/tags/$Name" "refs/tags/$Name^{}" 2>$null)
     if ($LASTEXITCODE -ne 0) { throw "Could not read tags from $Remote." }
-    $peeled = $lines | Where-Object { $_ -match ([regex]::Escape("refs/tags/$Name{}")) } | Select-Object -First 1
-    if ($peeled) { return ($peeled -split "`t")[0] }
-    $plain = $lines | Where-Object { $_ -match ("\trefs/tags/" + [regex]::Escape($Name) + '$') } | Select-Object -First 1
-    if ($plain) { return ($plain -split "`t")[0] }
+    $base = [regex]::Escape("refs/tags/$Name")
+    # An annotated tag has a ^{} peeled ref pointing at the commit; prefer that.
+    foreach ($line in $lines) {
+        if ($line -match ('^([0-9a-fA-F]+)\t' + $base + '\^\{\}$')) { return $matches[1] }
+    }
+    foreach ($line in $lines) {
+        if ($line -match ('^([0-9a-fA-F]+)\t' + $base + '$')) { return $matches[1] }
+    }
+    return $null
+}
+
+function Get-BuildVersionText {
+    param([string]$Sha)
+    $text = (& git show ($Sha + ':pcs_agent/__init__.py') 2>$null)
+    if ($LASTEXITCODE -ne 0) { return $null }
+    return ($text -join "`n")
+}
+
+function Find-ReleaseCommit {
+    param([string]$Tag, [string]$Version)
+    $pattern = '__version__\s*=\s*"' + [regex]::Escape($Version) + '"'
+
+    # An existing tag at a matching build is the release commit by definition.
+    $tagged = (& git rev-parse -q --verify "refs/tags/$Tag^{commit}" 2>$null)
+    if ($LASTEXITCODE -eq 0 -and $tagged) {
+        $taggedSha = ($tagged | Select-Object -First 1).Trim()
+        $taggedText = Get-BuildVersionText $taggedSha
+        if ($taggedText -and $taggedText -match $pattern) { return $taggedSha }
+    }
+
+    # Otherwise tag the commit that introduced this version, not a later one.
+    $history = @(& git log --format=%H -- 'pcs_agent/__init__.py' 2>$null)
+    foreach ($candidate in $history) {
+        $sha = $candidate.Trim()
+        if (-not $sha) { continue }
+        $text = Get-BuildVersionText $sha
+        if (-not $text -or $text -notmatch $pattern) { continue }
+        $parentText = Get-BuildVersionText ($sha + '^')
+        if (-not $parentText -or $parentText -notmatch $pattern) { return $sha }
+    }
     return $null
 }
 
@@ -72,20 +113,33 @@ try {
     if ($Version -notmatch '^[0-9]+\.[0-9]+\.[0-9]+$') { throw "Not a release version: '$Version'." }
     $tag = 'v' + $Version
 
-    $resolved = (& git rev-parse -q --verify "$Commit^{commit}" 2>$null)
-    if ($LASTEXITCODE -ne 0 -or -not $resolved) {
-        Write-Host "Commit '$Commit' is not in this clone; fetching $Remote..."
-        & git fetch $Remote 2>&1 | Out-Null
-        if ($LASTEXITCODE -ne 0) { throw "git fetch $Remote failed." }
+    if ($Commit) {
         $resolved = (& git rev-parse -q --verify "$Commit^{commit}" 2>$null)
-        if ($LASTEXITCODE -ne 0 -or -not $resolved) { throw "Commit '$Commit' was not found after fetching $Remote." }
+        if ($LASTEXITCODE -ne 0 -or -not $resolved) {
+            Write-Host "Commit '$Commit' is not in this clone; fetching $Remote..."
+            & git fetch $Remote 2>&1 | Out-Null
+            if ($LASTEXITCODE -ne 0) { throw "git fetch $Remote failed." }
+            $resolved = (& git rev-parse -q --verify "$Commit^{commit}" 2>$null)
+            if ($LASTEXITCODE -ne 0 -or -not $resolved) { throw "Commit '$Commit' was not found after fetching $Remote." }
+        }
+        $sha = ($resolved | Select-Object -First 1).Trim()
+    } else {
+        $sha = Find-ReleaseCommit $tag $Version
+        if (-not $sha) {
+            Write-Host "The release commit for $Version is not in this clone; fetching $Remote..."
+            & git fetch $Remote 2>&1 | Out-Null
+            if ($LASTEXITCODE -eq 0) { $sha = Find-ReleaseCommit $tag $Version }
+        }
+        if (-not $sha) {
+            throw "Could not find the commit that set __version__ = ""$Version"" in pcs_agent/__init__.py. Pass -Commit."
+        }
+        Write-Host "Resolved release commit $sha for $Version."
     }
-    $sha = ($resolved | Select-Object -First 1).Trim()
 
-    $build = (& git show ($sha + ':pcs_agent/__init__.py') 2>$null)
-    if ($LASTEXITCODE -ne 0) { throw "Commit $sha does not contain pcs_agent/__init__.py." }
+    $build = Get-BuildVersionText $sha
+    if (-not $build) { throw "Commit $sha does not contain pcs_agent/__init__.py." }
     $expected = '__version__\s*=\s*"' + [regex]::Escape($Version) + '"'
-    if (($build -join "`n") -notmatch $expected) {
+    if ($build -notmatch $expected) {
         throw "Commit $sha does not report version $Version. Tag the commit whose build version matches, or pass -Version."
     }
 

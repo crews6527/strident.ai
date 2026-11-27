@@ -12,10 +12,9 @@ The build identifies itself with `pcs_agent.__version__`. The console title, the
 
 ```powershell
 .\Tag-Strident-Release.ps1
-.\Tag-Strident-Release.ps1 -Commit c0a782b
 ```
 
-It reads the version from `pcs_agent/__init__.py`, refuses to tag a commit whose build version differs, creates the annotated tag `v3.3.9` only when it is missing, pushes just `refs/tags/v3.3.9`, and confirms with `git ls-remote` that the remote reports the tag on that commit. Re-running it is safe: an existing tag is accepted only when it points at the same commit, and a tag already published at that commit is not pushed again. It creates no GitHub release page and moves no branch.
+No argument is needed, even when the branch tip is a later documentation commit: it reads the version from `pcs_agent/__init__.py`, then tags the commit that already carries tag `v3.3.9` or, when the tag is missing here, the commit that set `__version__ = "3.3.9"`. It refuses to tag a commit whose build version differs, creates the annotated tag only when it is missing, pushes just `refs/tags/v3.3.9`, and confirms with `git ls-remote` that the remote reports the tag on that commit. Re-running it is safe: an existing tag is accepted only when it points at that commit, and a tag already published there is not pushed again. Pass `-Commit <sha>` (and `-Version` if the build file does not carry it yet) to tag a specific commit instead. It creates no GitHub release page and moves no branch.
 
 ## 3.3.9 changes
 
