@@ -57,6 +57,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
+          fetch-depth: 0  # full history so the release-tag dry run resolves the version commit
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
@@ -90,6 +91,21 @@ jobs:
             [System.Management.Automation.Language.Parser]::ParseFile((Join-Path $PWD $file), [ref]$tokens, [ref]$errors) | Out-Null
             if ($errors.Count) { $errors | Format-List; exit 1 }
           }
+      - name: Dry-run the release tag script with no arguments
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $before = @(& git tag --list)
+          & .\Tag-Strident-Release.ps1 -DryRun
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $after = @(& git tag --list)
+          $created = @(Compare-Object -ReferenceObject $before -DifferenceObject $after)
+          if ($created.Count -ne 0) {
+            Write-Host 'The dry run changed the local tags:'
+            $created | Format-Table | Out-String | Write-Host
+            exit 1
+          }
+          Write-Host 'Release commit resolution works and no tag was created.'
       - name: Exercise Windows environment recovery
         if: runner.os == 'Windows'
         shell: pwsh

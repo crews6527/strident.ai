@@ -33,8 +33,17 @@
 .PARAMETER Remote
     Git remote that receives the tag. Defaults to origin.
 
+.PARAMETER DryRun
+    Resolves the version and the release commit, checks that the commit reports that
+    version, and prints what would happen, but creates no tag, pushes nothing, and
+    reads no remote refs. Use it to prove the no-argument commit resolution works
+    without publishing a release tag.
+
 .EXAMPLE
     .\Tag-Strident-Release.ps1
+
+.EXAMPLE
+    .\Tag-Strident-Release.ps1 -DryRun
 
 .EXAMPLE
     .\Tag-Strident-Release.ps1 -Commit c0a782b
@@ -46,7 +55,8 @@
 param(
     [string]$Version = '',
     [string]$Commit = '',
-    [string]$Remote = 'origin'
+    [string]$Remote = 'origin',
+    [switch]$DryRun
 )
 
 $RepoRoot = $PSScriptRoot
@@ -115,6 +125,9 @@ try {
 
     if ($Commit) {
         $resolved = (& git rev-parse -q --verify "$Commit^{commit}" 2>$null)
+        if (($LASTEXITCODE -ne 0 -or -not $resolved) -and $DryRun) {
+            throw "Commit '$Commit' was not found in this clone. A dry run does not fetch; run without -DryRun or fetch $Remote first."
+        }
         if ($LASTEXITCODE -ne 0 -or -not $resolved) {
             Write-Host "Commit '$Commit' is not in this clone; fetching $Remote..."
             & git fetch $Remote 2>&1 | Out-Null
@@ -125,7 +138,7 @@ try {
         $sha = ($resolved | Select-Object -First 1).Trim()
     } else {
         $sha = Find-ReleaseCommit $tag $Version
-        if (-not $sha) {
+        if (-not $sha -and -not $DryRun) {
             Write-Host "The release commit for $Version is not in this clone; fetching $Remote..."
             & git fetch $Remote 2>&1 | Out-Null
             if ($LASTEXITCODE -eq 0) { $sha = Find-ReleaseCommit $tag $Version }
@@ -141,6 +154,22 @@ try {
     $expected = '__version__\s*=\s*"' + [regex]::Escape($Version) + '"'
     if ($build -notmatch $expected) {
         throw "Commit $sha does not report version $Version. Tag the commit whose build version matches, or pass -Version."
+    }
+
+    if ($DryRun) {
+        & git rev-parse -q --verify "refs/tags/$tag" 2>$null | Out-Null
+        if ($LASTEXITCODE -eq 0) {
+            $existing = (& git rev-parse -q --verify "refs/tags/$tag^{commit}" 2>$null)
+            if ($LASTEXITCODE -ne 0) { throw "Tag $tag exists but does not resolve to a commit." }
+            $existing = ($existing | Select-Object -First 1).Trim()
+            if ($existing -ne $sha) { throw "Tag $tag already exists at $existing, not $sha." }
+            Write-Host "Dry run: $tag already exists at $sha, so there is nothing to create."
+        } else {
+            Write-Host "Dry run: would create annotated tag $tag at $sha and push refs/tags/$tag to $Remote."
+        }
+        Write-Host "DRY RUN OK: $Version resolves to $sha. No tag was created and nothing was pushed." -ForegroundColor Green
+        $global:LASTEXITCODE = 0
+        return
     }
 
     & git rev-parse -q --verify "refs/tags/$tag" 2>$null | Out-Null
