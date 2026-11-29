@@ -80,59 +80,42 @@ try {
     & git add -A
     & git commit -qm 'unsigned release'
 
-    $failures = New-Object System.Collections.Generic.List[string]
+    $script:failures = 0
     function Assert-Result {
-        param([string]$Name, [int]$Expected, [string]$Pattern, $Result)
-        if ($Result.Code -ne $Expected) {
-            $failures.Add("$Name`: exit $($Result.Code), expected $Expected")
-            Write-Host "FAIL: $Name (exit $($Result.Code), expected $Expected)" -ForegroundColor Red
-            Write-Host $Result.Text
-            return
-        }
-        if ($Pattern -and $Result.Text -notmatch $Pattern) {
-            $failures.Add("$Name`: output did not match '$Pattern'")
-            Write-Host "FAIL: $Name (output did not match '$Pattern')" -ForegroundColor Red
-            Write-Host $Result.Text
-            return
-        }
-        Write-Host "PASS: $Name" -ForegroundColor Green
+        param([string]$Name, [int]$Expected, $Result, [string[]]$Patterns = @())
+        $ok = $Result.Code -eq $Expected
+        foreach ($pattern in $Patterns) { if ($Result.Text -notmatch $pattern) { $ok = $false } }
+        if ($ok) { Write-Host "PASS: $Name" -ForegroundColor Green; return }
+        $script:failures++
+        Write-Host "FAIL: $Name (exit $($Result.Code), expected $Expected)" -ForegroundColor Red
+        Write-Host $Result.Text
     }
 
-    $unsigned = Invoke-TagScript
-    Assert-Result 'an unsigned commit is allowed and recorded as unsigned' 0 'Release signature: none' $unsigned
+    Assert-Result 'an unsigned commit is allowed and recorded as unsigned' 0 (Invoke-TagScript) 'Release signature: none'
 
     $rsa = New-SmokeKey
     try {
         & git add release_key.json
         & git commit -qm 'add release key'
-        $missing = Invoke-TagScript
-        Assert-Result 'a key without SHA256SUMS.sig is refused' 1 'SHA256SUMS.sig is missing' $missing
+        Assert-Result 'a key without SHA256SUMS.sig is refused' 1 (Invoke-TagScript) 'SHA256SUMS.sig is missing'
 
         $manifest = [IO.File]::ReadAllBytes((Join-Path $root 'SHA256SUMS.txt'))
         Write-Signature -Rsa $rsa -Data ([Text.Encoding]::ASCII.GetBytes('some other manifest'))
         & git add SHA256SUMS.sig
         & git commit -qm 'signature over other bytes'
-        $stale = Invoke-TagScript
-        Assert-Result 'a signature that does not match is refused' 1 'does not match SHA256SUMS.txt' $stale
+        Assert-Result 'a signature that does not match is refused' 1 (Invoke-TagScript) 'does not match SHA256SUMS.txt'
 
         Write-Signature -Rsa $rsa -Data $manifest
         & git add SHA256SUMS.sig
         & git commit -qm 'matching signature'
-        $signed = Invoke-TagScript
-        Assert-Result 'a matching signature is accepted' 0 'Release signature: verified' $signed
-
-        $dry = Invoke-TagScript -DryRun
-        Assert-Result 'a dry run reports the verified signature' 0 'DRY RUN OK' $dry
-        if ($dry.Text -notmatch 'Release signature: verified') {
-            $failures.Add('a dry run did not report the verified signature')
-            Write-Host 'FAIL: a dry run did not report the verified signature' -ForegroundColor Red
-        }
+        Assert-Result 'a matching signature is accepted' 0 (Invoke-TagScript) 'Release signature: verified'
+        Assert-Result 'a dry run reports the verified signature' 0 (Invoke-TagScript -DryRun) 'DRY RUN OK', 'Release signature: verified'
     } finally {
-        if ($rsa) { $rsa.Dispose() }
+        $rsa.Dispose()
     }
 
-    if ($failures.Count -gt 0) {
-        Write-Host "FAILED: $($failures.Count) signature check(s) behaved unexpectedly. The scratch repository is at $root." -ForegroundColor Red
+    if ($script:failures -gt 0) {
+        Write-Host "FAILED: $script:failures signature check(s) behaved unexpectedly. The scratch repository is at $root." -ForegroundColor Red
         exit 1
     }
     Write-Host 'OK: the tag script refuses an unsigned or stale manifest and records a verified one.' -ForegroundColor Green

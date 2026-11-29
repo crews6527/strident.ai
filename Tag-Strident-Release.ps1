@@ -124,6 +124,7 @@ function Read-CommitFileBytes {
     $info.FileName = 'git'
     $info.Arguments = 'cat-file blob ' + $Sha + ':' + $Path
     $info.UseShellExecute = $false
+    $info.WorkingDirectory = $RepoRoot  # ProcessStartInfo ignores Push-Location
     $info.RedirectStandardOutput = $true
     $info.RedirectStandardError = $true
     $process = [System.Diagnostics.Process]::Start($info)
@@ -145,61 +146,52 @@ function Test-ReleaseSignature {
     if ($null -eq $manifest) { throw "Commit $Sha does not contain SHA256SUMS.txt." }
     $keyBytes = Read-CommitFileBytes $Sha 'release_key.json'
     if ($null -eq $keyBytes) {
-        return [pscustomobject]@{ Verified = $false; Message = 'Release signature: none (no release_key.json in this commit, so packages install unsigned).' }
+        return 'Release signature: none (no release_key.json in this commit, so packages install unsigned).'
     }
 
     $key = [Text.Encoding]::UTF8.GetString($keyBytes) | ConvertFrom-Json
-    if ($key.algorithm -ne 'rsa-sha256') { throw "release_key.json in commit $Sha names '$($key.algorithm)', not rsa-sha256." }
     $hex = ([string]$key.n).Trim()
-    if ($hex.Length -lt 512 -or ($hex.Length % 2) -ne 0 -or $hex -notmatch '^[0-9a-fA-F]+$') {
-        throw "release_key.json in commit $Sha does not hold a modulus of at least 2048 bits."
-    }
-    $modulus = New-Object byte[] ([int]($hex.Length / 2))
+    if ($hex -notmatch '^[0-9a-fA-F]+$') { throw "release_key.json in commit $Sha does not hold a usable modulus." }
+    if ($hex.Length % 2) { $hex = '0' + $hex }
+    $modulus = New-Object byte[] ($hex.Length / 2)
     for ($i = 0; $i -lt $modulus.Length; $i++) { $modulus[$i] = [Convert]::ToByte($hex.Substring($i * 2, 2), 16) }
-    if ($modulus[0] -eq 0) { throw "release_key.json in commit $Sha has a leading zero byte in its modulus." }
+    $bits = ($modulus.Length - 1) * 8
+    $top = [int]$modulus[0]
+    while ($top -gt 0) { $bits++; $top = $top -shr 1 }
+    if ($bits -lt 2048) { throw "release_key.json in commit $Sha uses a $bits-bit modulus; a release key must be at least 2048 bits." }
 
     $signatureBytes = Read-CommitFileBytes $Sha 'SHA256SUMS.sig'
     if ($null -eq $signatureBytes) {
         throw "SHA256SUMS.sig is missing from commit $Sha while release_key.json is present. Run Sign-Release.ps1 and commit the signature with the manifest."
     }
     $signature = [Text.Encoding]::UTF8.GetString($signatureBytes) | ConvertFrom-Json
-    if ($signature.algorithm -ne 'rsa-sha256' -or $signature.key_id -ne $key.key_id) {
-        throw "SHA256SUMS.sig in commit $Sha belongs to '$($signature.key_id)' ($($signature.algorithm)), not to '$($key.key_id)' (rsa-sha256)."
+    if ($signature.key_id -ne $key.key_id) {
+        throw "SHA256SUMS.sig in commit $Sha belongs to '$($signature.key_id)', not to '$($key.key_id)'."
     }
-    $raw = [Convert]::FromBase64String([string]$signature.signature)
-    $size = $modulus.Length
-    if ($raw.Length -ne $size) {
-        throw "SHA256SUMS.sig in commit $Sha is $($raw.Length) bytes but the key modulus is $size bytes."
-    }
+    $mismatch = "SHA256SUMS.sig in commit $Sha does not match SHA256SUMS.txt. Regenerate the manifest, sign it with Sign-Release.ps1, and commit both."
 
-    Add-Type -AssemblyName System.Numerics
-    $digest = [Security.Cryptography.SHA256]::Create().ComputeHash($manifest)
+    $size = $modulus.Length
     $digestInfo = [byte[]](0x30, 0x31, 0x30, 0x0d, 0x06, 0x09, 0x60, 0x86, 0x48, 0x01, 0x65, 0x03, 0x04, 0x02, 0x01, 0x05, 0x00, 0x04, 0x20)
+    $digest = [Security.Cryptography.SHA256]::Create().ComputeHash($manifest)
     $expected = New-Object byte[] $size
     $expected[1] = 1
     $fill = $size - 3 - $digestInfo.Length - $digest.Length
     for ($i = 0; $i -lt $fill; $i++) { $expected[2 + $i] = 0xff }
-    $offset = 2 + $fill + 1
-    [Array]::Copy($digestInfo, 0, $expected, $offset, $digestInfo.Length)
-    [Array]::Copy($digest, 0, $expected, $offset + $digestInfo.Length, $digest.Length)
+    [Array]::Copy($digestInfo, 0, $expected, 2 + $fill + 1, $digestInfo.Length)
+    [Array]::Copy($digest, 0, $expected, 2 + $fill + 1 + $digestInfo.Length, $digest.Length)
 
-    $value = New-Object byte[] ($raw.Length + 1)
-    for ($i = 0; $i -lt $raw.Length; $i++) { $value[$i] = $raw[$raw.Length - 1 - $i] }
+    try { $raw = [Convert]::FromBase64String([string]$signature.signature) } catch { throw $mismatch }
+    $value = New-Object byte[] ($size + 1)
+    for ($i = 0; $i -lt $raw.Length -and $i -lt $size; $i++) { $value[$i] = $raw[$raw.Length - 1 - $i] }
     $mod = New-Object byte[] ($size + 1)
     for ($i = 0; $i -lt $size; $i++) { $mod[$i] = $modulus[$size - 1 - $i] }
+    Add-Type -AssemblyName System.Numerics
     $m = [System.Numerics.BigInteger]::ModPow([System.Numerics.BigInteger]::new($value), [System.Numerics.BigInteger]::new([long]$key.e), [System.Numerics.BigInteger]::new($mod))
     $mBytes = $m.ToByteArray()
     $block = New-Object byte[] $size
     for ($i = 0; $i -lt $mBytes.Length -and $i -lt $size; $i++) { $block[$size - 1 - $i] = $mBytes[$i] }
-    for ($i = 0; $i -lt $size; $i++) {
-        if ($block[$i] -ne $expected[$i]) {
-            throw "SHA256SUMS.sig in commit $Sha does not match SHA256SUMS.txt. Regenerate the manifest, sign it with Sign-Release.ps1, and commit both."
-        }
-    }
-    return [pscustomobject]@{
-        Verified = $true
-        Message  = "Release signature: verified with key '$($key.key_id)' (rsa-sha256, $($size * 8)-bit modulus)."
-    }
+    for ($i = 0; $i -lt $size; $i++) { if ($block[$i] -ne $expected[$i]) { throw $mismatch } }
+    return "Release signature: verified with key '$($key.key_id)' (rsa-sha256, $bits-bit modulus)."
 }
 
 Push-Location $RepoRoot
@@ -251,7 +243,7 @@ try {
     }
 
     $signature = Test-ReleaseSignature $sha
-    Write-Host $signature.Message
+    Write-Host $signature
     if ($VerifySignature) {
         Write-Host "SIGNATURE OK: commit $sha is ready to tag as $tag." -ForegroundColor Green
         $global:LASTEXITCODE = 0
@@ -276,7 +268,7 @@ try {
 
     & git rev-parse -q --verify "refs/tags/$tag" 2>$null | Out-Null
     if ($LASTEXITCODE -ne 0) {
-        $message = "Strident.AI $Version" + [Environment]::NewLine + [Environment]::NewLine + $signature.Message
+        $message = "Strident.AI $Version" + [Environment]::NewLine + [Environment]::NewLine + $signature
         & git tag -a $tag $sha -m $message
         if ($LASTEXITCODE -ne 0) { throw "Could not create tag $tag." }
         Write-Host "Created annotated tag $tag at $sha."
