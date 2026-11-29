@@ -6,6 +6,7 @@ Mac: In Terminal, enter the extracted app folder, then run:
   bash Launch-Strident.command
 
 Read docs/desktop-recovery.md for installation and live acceptance.
+Setup and Ollama: SETUP.md. Settings keys and config.json: CONFIG.md.
 Keep the previous installation until this one passes live use.
 Your personal settings and projects are not reset.
 
