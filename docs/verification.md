@@ -1,4 +1,4 @@
-# Verification: 3.3.11
+# Verification: 3.3.12
 
 Checks run November 29, 2026 (UTC) on Linux with CPython 3.12. Qt could not load in that
 environment, so no GUI module was executed there; the full suite is covered by CI instead. The
@@ -9,6 +9,25 @@ this release.
 
 ## What changed in this release
 
+- `Store.audit` now probes the checkout link (`checkout_probe`, eight-second bound) and records
+  `status`, `final_url`, `content_type` and a browser-challenge flag. An error, a timeout or an
+  HTTP status of 400 or above fails the audit, which blocks `Export listing`; a 200-399 answer is
+  reported as a responding page with the purchase still unverified, and a challenge is reported as
+  unread. Redirects reuse `tools.validate_target`, so only public addresses are fetched. Instagram
+  cards now come from the local image service (`content.image_art` → `images.request`, 640×800, no
+  text in the prompt or on the image, 120 s bound) and fall back to the deterministic gradient, with
+  the reason reported; user-supplied art is never replaced. Model rewrites pass a deterministic
+  publication ledger: `Store.record_published` writes `published_url`/`recorded_utc` into the same
+  `state.json` the queue reads, so a recorded post stops being READY and the queue drains; unknown IDs
+  and non-public URLs are refused without writing. Also a tagged checkout link (`content.tracked_link`): `utm_source=instagram|youtube|website`,
+  `utm_medium=social|listing`, `utm_campaign=<product-id>`, with any existing UTM replaced and the
+  record left plain; the exported listing page and `links.json` both show the tagged link. Model
+  rewrites pass a deterministic claim guard (`content.numbers_in` / `claim_problems`): numbers, prices, percentages and page
+  counts in the answer must exist in the product record or the draft template, a first violation
+  is sent back once with the numbers named, and a second one uses the template and reports why. Probe 400+
+  and connection failures were checked against a local server; the site's own host answers 200 with
+  its anti-bot challenge for both a real and a made-up path, so there a challenge is all the audit
+  can report, and that limit is stated in the README.
 - New local content generators (`pcs_agent/content.py`): `Generate Instagram posts` writes a
   caption and a branded PNG card per saved product into the configured Instagram content
   folder and queues a READY post in `manifest.json`; `Create YouTube pack <id>` writes
@@ -26,7 +45,7 @@ this release.
   name in that table is treated as a site, so an ordinary word still routes to app registration,
   a registered app of the same name still launches, and a model-issued `open_app` for one of
   those names falls back to the browser.
-- The build reports 3.3.11 in `pcs_agent/__init__.py`, CHANGELOG.md, README.md and
+- The build reports 3.3.12 in `pcs_agent/__init__.py`, CHANGELOG.md, README.md and
   START-HERE.txt, and a test now fails when those disagree.
 - New shipped documentation: SETUP.md, CONFIG.md, API_REFERENCE.md.
 - `verify_manifest.py` / `Verify-Manifest.cmd` verify or regenerate `SHA256SUMS.txt`. CI runs the
@@ -52,17 +71,21 @@ this release.
   so `docs/` describes this build only. `docs/live-preview.md` lost a stale "historical" line but
   keeps the current phone setup text.
 
-## Checks run for 3.3.11
+## Checks run for 3.3.12
 
 | Check | Result |
 | --- | --- |
 | Named-site routing: `RoutingTests.test_named_sites_open_their_real_url`, `RoutingTests.test_unknown_names_still_need_registration`, `ToolTests.test_open_app_named_site_uses_default_browser`, `ToolTests.test_registered_app_wins_over_site_name` | 4 passed |
 | `tests.test_core` (routing, tools, runtime, inventory) | 37 passed |
 | `tests.test_version` (version format, newest CHANGELOG entry, uniqueness/order, README heading, START-HERE banner) | 5 passed |
+| `tests.test_store` (PDF evidence and page mismatch, export escaping and fresh folders, symlinked export folder refused, native Instagram queue and holds with no script run, cross-post paths refused, JSON import dedupe and rollback, parallel writes, checkout 404 and unreachable link fail the audit and block export, browser challenge recorded without claiming a sale, probe records status/final URL/content type against a local server, spawned audit and history survive restart, the exported listing carries the website tags and `links.json` while the record stays plain, recording a published post writes `state.json` and drains the queue, unknown posts and private or non-URL links are refused without a write, a replacement URL keeps other records and names the URL it replaced, and the command and tool both route, and preparing refuses a wide card and a 31-hashtag caption while a 1080x1350 card passes with its measured dimensions, releasing a hold writes `released_at` and `release_note` and turns the post READY (repeating it is idempotent), unknown posts, posts not on hold and published posts are refused without a write, and the release command, tool and Store button route) | 29 passed |
 | `tests.test_verify_manifest` (committed order, insertion, removal, checksum/missing/extra, untracked-file reporting, parse rejection) | 6 passed |
 | `tests.test_install_update` (in-place update preserving settings and database, removal of files the new manifest drops, rollback restoring files and dependency versions, model diagnostic) | 16 passed, with `psutil` installed |
 | `tests.test_release_signature` (signed package accepted, manifest changed after signing refused, another key refused, unsigned package refused while a key is installed, weak 512-bit key refused, delegation to the installed updater, and the `verify_manifest.py` gate: key without a signature, stale signature, weak committed key) | 17 passed, with a 2048-bit test key |
-| `tests.test_content` (Instagram draft is READY and prepares for upload, rerun keeps an edited caption and a hold, long descriptions trimmed to 2,200 characters, YouTube pack inside the workspace and within field limits, missing folder and foreign manifest refused, direct commands and schemas, card is a valid PNG, model rewrite used and capped, model failure and unselected model fall back to the template, rewritten caption keeps `caption.previous.txt`, YouTube rewrite keeps chapters, link and limit, unknown rewrite value refused) | 13 passed |
+| `tests.test_content` (Instagram draft is READY and prepares for upload, rerun keeps an edited caption and a hold, long descriptions trimmed to 2,200 characters, YouTube pack inside the workspace and within field limits, missing folder and foreign manifest refused, direct commands and schemas, card is a valid PNG, model rewrite used and capped, model failure and unselected model fall back to the template, rewritten caption keeps `caption.previous.txt`, YouTube rewrite keeps chapters, link and limit, unknown rewrite value refused, generated art replaces the placeholder, unavailable image service keeps the gradient with its reason, user art kept and the service not called, `image_art` uses `/sdapi/v1/txt2img` at 640×800 with no-text prompts, an invented page count is sent back once and the clean answer is kept, a second violation falls back to the template, numbers and prices from the record are allowed, a page count in words is checked, and the YouTube description falls back with its reason, channel links differ per channel with old UTMs replaced, drafts and `instagram_prepare` hand over the Instagram tags, a rewrite keeps exactly one tagged link, a plain link in a rewrite is upgraded, and the YouTube pack carries its own tags, the Instagram pre-flight checks: a real card and caption pass with their counts, a wrong aspect ratio, a non-JPEG/PNG file, a file over 8 MB, an unreadable image, an over-long caption, 31 hashtags and an empty media list are refused, six hashtags are a note, a carousel with mixed ratios is refused as it would be cropped, PNG and JPEG headers are read, and generated drafts report the checks) | 33 passed |
+| `tests.test_ui` (native console renders, setup banner only without a model, navigation, evidence survives cancel, clear finished, search links in commands and results, no duplicate direct reply, settings defaults, GUI to worker flow, store form to spawned PDF audit, memory review changes model context, the six Store page draft and queue buttons submit commands the parser routes and narrow to the selected product, and the record button refuses a blank ID or a non-public link before submitting) | 13 passed, offscreen Qt with the pinned `requirements.txt` versions |
+| `tests.test_compliance` (explicit commands bypass an unavailable model, target selection, route visible before model, negated requests not treated as tasks, local addresses refused, blocked website keeps the product audit, bounded batches, no fabricated completion, report write failures and symlinked reports, native UI to spawned worker to saved evidence) | 14 passed |
+| Full suite, `python -m unittest discover -s tests` in a venv built from `requirements.txt` (Qt system libraries extracted locally without root, `QT_QPA_PLATFORM=offscreen`) | 343 tests, OK, 1 skipped |
 | `tests/tag_signature_smoke.ps1` (unsigned commit allowed and recorded, key without a signature refused, signature over other bytes refused, matching signature accepted, dry run reports it) | 5 cases passed under PowerShell 7.4.6 on Linux |
 | `windows-update` CI job (builds a v3.3.9 installation, applies this package with `Apply-Strident-Update.cmd`, checks the dropped files are pruned and `guard_strident.py --check` passes, then fails verification with a changed pin and checks the rollback restores every file and the previous `pyaes` version) | not run yet; the job was added in this release and its first result is the push that carries this page |
 | Manifest: `verify_manifest.py` | "covers all 147 tracked source files", no missing, extra or mismatched entries |
@@ -88,11 +111,12 @@ was observed when this page was written, so 5.1 execution is unproven here.
 
 ## Not verified here
 
-- **The full unit suite on Linux.** This environment has no root access and lacks the Qt system
-  libraries, so `python -m unittest discover -s tests -v` cannot import PyQt6 here. The `verify`
-  workflow now runs it on `ubuntu-latest` for every push; that run's result is the evidence, and
-  it was not available when this page was written. Installed packages for that job are the six
-  pinned requirements plus `libegl1 libopengl0 libxkbcommon0 libgl1 libfontconfig1`.
+- **A machine prepared like a user's PC.** The suite does run here: a venv built from the pinned
+  `requirements.txt`, with the Qt system libraries extracted from distro packages into a local
+  directory because this environment has no root. That is enough for the offscreen Qt tests, but it
+  is not the packaged Windows install; the `verify` workflow's `ubuntu-latest` run and the real PC
+  remain the evidence for that. Installed packages for the CI job are the six pinned requirements
+  plus `libegl1 libopengl0 libxkbcommon0 libgl1 libfontconfig1`.
 - **Windows behaviour**: installation, shortcut, tray, native window, the release-tag dry run
   under Windows PowerShell 5.1, and the `windows-update` job that applies this package over a
   v3.3.9 installation (CI steps cover them; no result was seen here). Run
@@ -105,7 +129,7 @@ was observed when this page was written, so 5.1 execution is unproven here.
 - **The release key**: no production key exists yet, so every package installs unsigned.
   Signature checking was exercised with a 2048-bit test key created for the tests, but no
   release has been signed and `Sign-Release.ps1` has not run (no PowerShell here).
-- **The tag**: `v3.3.11` does not exist yet. It is created and pushed by running
+- **The tag**: `v3.3.12` does not exist yet. It is created and pushed by running
   `Tag-Strident-Release.ps1` in a checkout where you can push.
 
 ## Reproduce these checks

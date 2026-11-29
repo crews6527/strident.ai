@@ -50,11 +50,13 @@ TOOLS = [
     ("list_files", "List up to 100 files in the configured workspace or attached file's folder.", {"path": "string"}),
     ("read_file", "Read a text file inside the configured workspace or the explicitly attached file. No arbitrary computer-wide access.", {"path": "string"}),
     ("instagram_queue", "Read the configured Instagram content queue as data. Includes holds; publication records are not independent account evidence.", {}),
-    ("instagram_prepare", "Check the next READY post and return ordered media paths and caption for manual upload. No publishing or script execution.", {}),
-    ("instagram_drafts", "Write captions and branded cards for saved products into the configured content queue for review and manual upload. Empty product_id drafts every saved product. Pass rewrite=model to rewrite captions through the selected local model; the template is used when it cannot answer. No account access or publishing.", {"product_id": "string", "rewrite": "string"}),
-    ("youtube_pack", "Write a local YouTube content pack for a product: title options, description, tags, thumbnail text and script beats. Pass rewrite=model to rewrite the description through the selected local model; the template is used when it cannot answer. Does not read the channel, upload or schedule.", {"product_id": "string", "rewrite": "string"}),
+    ("instagram_prepare", "Check the next READY post against Instagram's published feed limits (aspect ratio 4:5 to 1.91:1, JPEG or PNG up to 8 MB, 1-20 media, 2,200 characters, 30 hashtags, 20 mentions, carousel ratios matching) and return ordered media paths and caption for manual upload; a post that would fail is refused with the reasons. No publishing or script execution.", {}),
+    ("instagram_record", "Mark a queued post published with its public URL, writing the content state the queue reads so 'Prepare next Instagram post' moves on to the next post. Records your own evidence; it does not verify the post exists.", {"post_id": "string", "url": "string"}),
+    ("instagram_release", "Release an Instagram hold by writing released_at into the content state the queue reads, so the post is READY again for 'Prepare next Instagram post'. Records your decision only; it verifies nothing and uploads nothing.", {"post_id": "string", "reason": "string"}),
+    ("instagram_drafts", "Write captions and card art for saved products into the configured content queue for review and manual upload; art comes from the local image service when it answers, otherwise a gradient card is kept (never baked-in text). Empty product_id drafts every saved product. Pass rewrite=model to rewrite captions through the selected local model; the template is used when it cannot answer, and a rewrite that states a number the product record or draft does not contain is sent back once, then dropped. No account access or publishing.", {"product_id": "string", "rewrite": "string"}),
+    ("youtube_pack", "Write a local YouTube content pack for a product: title options, description, tags, thumbnail text and script beats. Pass rewrite=model to rewrite the description through the selected local model; the template is used when it cannot answer, and a rewrite that states a number the product record or draft does not contain is sent back once, then dropped. Does not read the channel, upload or schedule.", {"product_id": "string", "rewrite": "string"}),
     ("store_products", "List saved product IDs, local files and checkout links. Local records are not live purchase verification.", {}),
-    ("store_audit", "Check the selected local product file, SHA-256 and total PDF page count against its recorded expectation. Does not verify checkout delivery.", {"product_id": "string"}),
+    ("store_audit", "Check the selected local product file, SHA-256, total PDF page count and whether the checkout link answers, recording its HTTP status, final URL and content type. A response proves the page answers, not that a purchase completes.", {"product_id": "string"}),
     ("store_export_listing", "Export the checked product's listing HTML and text to a new draft folder. Does not modify the website or publish.", {"product_id": "string"}),
     ("store_save_draft", "Save new listing, website or instagram draft text for a registered product. Drafts are local and unpublished.", {"product_id": "string", "channel": "string", "content": "string"}),
     ("gumroad_products", "Read the first page of products from the connected Gumroad account and save matching local catalog records. Never changes Gumroad.", {}),
@@ -129,6 +131,15 @@ def direct_command(text: str):
     if lower in {"generate instagram posts", "create instagram posts", "draft instagram posts",
                  "generate instagram content", "create instagram content"}:
         return "instagram_drafts", {"product_id": "", "rewrite": ""}
+    match = re.fullmatch(r"(?:record|mark) instagram post ([A-Za-z0-9_-]{1,80})(?: as)? published(?: at)? (https?://\S{1,1992})", clean, re.I)
+    if match:
+        return "instagram_record", {"post_id": match.group(1), "url": match.group(2)}
+    match = re.fullmatch(r"record instagram post ([A-Za-z0-9_-]{1,80}) (https?://\S{1,1992})", clean, re.I)
+    if match:
+        return "instagram_record", {"post_id": match.group(1), "url": match.group(2)}
+    match = re.fullmatch(r"(?:release|clear) instagram hold ([A-Za-z0-9_-]{1,80})(?: because (.{1,500}))?", clean, re.I)
+    if match:
+        return "instagram_release", {"post_id": match.group(1), "reason": (match.group(2) or "").strip()}
     if lower in {"rewrite instagram posts", "rewrite instagram content", "rewrite my instagram posts"}:
         return "instagram_drafts", {"product_id": "", "rewrite": "model"}
     match = re.fullmatch(r"(?:generate|create|draft|rewrite) instagram (?:posts?|content)(?: for| from)?\s+([A-Za-z0-9_-]{1,80})", clean, re.I)
@@ -238,6 +249,16 @@ def format_tool_result(result: dict) -> str:
     if result.get("model_fallbacks"):
         lines.extend(["", *(str(v) for v in result["model_fallbacks"]),
                       "[The template was written instead of a model rewrite.]"])
+    if result.get("image_fallbacks"):
+        lines.extend(["", *(str(v) for v in result["image_fallbacks"]),
+                      "[The gradient card was kept; start the local image service to replace it.]"])
+    if result.get("platform_issues"):
+        lines.extend(["", *(str(v) for v in result["platform_issues"]),
+                      "[Fix these before this post goes to Instagram.]"])
+    checks = result.get("platform_checks")
+    if isinstance(checks, dict):
+        for note in checks.get("notes") or []:
+            lines.append("[Instagram note] " + str(note))
     if result.get("model_error"):
         lines.append("[The template was written: " + str(result["model_error"]) + "]")
     if result.get("truncated"):
@@ -245,20 +266,23 @@ def format_tool_result(result: dict) -> str:
     return "\n".join(lines).strip()
 
 
+def validate_target(value):
+    """Reject a non-public target before a request leaves the machine."""
+    public_url(value)
+    p = urllib.parse.urlsplit(value)
+    try:
+        addresses = socket.getaddrinfo(p.hostname, p.port or (443 if p.scheme == "https" else 80), type=socket.SOCK_STREAM)
+    except socket.gaierror:
+        if urllib.request.getproxies().get(p.scheme):
+            # Some managed networks resolve public names at the HTTP proxy.
+            # Literal local addresses were already rejected by public_url.
+            return
+        raise
+    if not addresses or any(not ipaddress.ip_address(a[4][0]).is_global for a in addresses):
+        raise ValueError("Website address resolves to a private network. No request was sent.")
+
+
 def _fetch_once(url, limit, timeout, cookie=""):
-    def validate_target(value):
-        public_url(value)
-        p = urllib.parse.urlsplit(value)
-        try:
-            addresses = socket.getaddrinfo(p.hostname, p.port or (443 if p.scheme == "https" else 80), type=socket.SOCK_STREAM)
-        except socket.gaierror:
-            if urllib.request.getproxies().get(p.scheme):
-                # Some managed networks resolve public names at the HTTP proxy.
-                # Literal local addresses were already rejected by public_url.
-                return
-            raise
-        if not addresses or any(not ipaddress.ip_address(a[4][0]).is_global for a in addresses):
-            raise ValueError("Website address resolves to a private network. No request was sent.")
     validate_target(url)
     request = urllib.request.Request(public_url(url), headers={"User-Agent": "StridentAI/3.1 (desktop task assistant)"})
     if cookie:
@@ -339,7 +363,7 @@ class ToolRunner:
     def run(self, name: str, arguments: dict) -> dict:
         specs = {n: a for n, _, a in TOOLS}
         if name == "help":
-            return {"ok": True, "summary": "Try /capabilities for generative features; /create <request> for a draft; /team <request> for four agent stages; /bots for saved agent teams and /bots <team-id> :: <task> to run one; /image <description> for a local image (requires image service). Ready for tasks. Try: Check my website; Check my website for broken links; Read my website; Open my website; Save website report; List files; Show my products; Audit product <id>; Export listing <id>; Generate Instagram posts; Rewrite Instagram posts; Create YouTube pack <id>; Sync Gumroad; Show memory; Open Notepad; Search the web for <topic>. These commands work without model inference. Writing and complex requests use your selected local model. Coding page: write Python projects and test/debug them in Docker. Console: sandbox status; /code project-name describe the task; /testcode project-name. Coding requires a working Linux Docker engine and python:3.12-slim image. Live hosting edits require a hosting connection, which this app does not yet have.", "tools": [n for n, _, _ in TOOLS]}
+            return {"ok": True, "summary": "Try /capabilities for generative features; /create <request> for a draft; /team <request> for four agent stages; /bots for saved agent teams and /bots <team-id> :: <task> to run one; /image <description> for a local image (requires image service). Ready for tasks. Try: Check my website; Check my website for broken links; Read my website; Open my website; Save website report; List files; Show my products; Audit product <id>; Export listing <id>; Generate Instagram posts; Rewrite Instagram posts; Record instagram post <id> <url>; Release instagram hold <id>; Create YouTube pack <id>; Sync Gumroad; Show memory; Open Notepad; Search the web for <topic>. These commands work without model inference. Writing and complex requests use your selected local model. Coding page: write Python projects and test/debug them in Docker. Console: sandbox status; /code project-name describe the task; /testcode project-name. Coding requires a working Linux Docker engine and python:3.12-slim image. Live hosting edits require a hosting connection, which this app does not yet have.", "tools": [n for n, _, _ in TOOLS]}
         if name not in specs or not isinstance(arguments, dict):
             raise ValueError("Unknown tool or invalid arguments.")
         if set(arguments) != set(specs[name]) or any(not isinstance(v, str) for v in arguments.values()):
@@ -477,6 +501,14 @@ class ToolRunner:
     def instagram_prepare(self):
         from .store import Store
         return Store(self.config).instagram_prepare()
+
+    def instagram_record(self, post_id, url):
+        from .store import Store
+        return Store(self.config).record_published(post_id, url)
+
+    def instagram_release(self, post_id, reason=""):
+        from .store import Store
+        return Store(self.config).release_hold(post_id, reason)
 
     def instagram_drafts(self, product_id, rewrite):
         from .content import Content

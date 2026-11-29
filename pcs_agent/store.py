@@ -2,11 +2,55 @@
 from __future__ import annotations
 import hashlib
 import html
+import http.client
 import json
+import os
 import re
 from pathlib import Path
+import urllib.error
+import urllib.request
 import uuid
 from .storage import State, utc
+
+
+CHECKOUT_TIMEOUT = 8
+
+
+def checkout_probe(url, timeout=CHECKOUT_TIMEOUT):
+    """One bounded GET of the checkout link: status, final URL and content type.
+
+    A response proves only that the page answers. It does not prove that a purchase
+    completes, that the buyer receives the download or that the price is current.
+    """
+    from . import __version__
+    from .tools import host_cookie_gate, public_url, validate_target
+    target = public_url(url)
+    validate_target(target)
+
+    class Redirect(urllib.request.HTTPRedirectHandler):
+        def redirect_request(self, req, fp, code, msg, headers, newurl):
+            validate_target(newurl)
+            return super().redirect_request(req, fp, code, msg, headers, newurl)
+
+    request = urllib.request.Request(target, headers={"User-Agent": f"StridentAI/{__version__} (checkout link check)"})
+    opener = urllib.request.build_opener(urllib.request.ProxyHandler({}), Redirect())
+    try:
+        with opener.open(request, timeout=timeout) as response:
+            body = response.read(4096).decode(response.headers.get_content_charset() or "utf-8", errors="replace")
+            probe = {"status": int(response.status), "final_url": response.geturl(),
+                     "content_type": (response.headers.get("Content-Type") or "").split(";")[0].strip()}
+    except urllib.error.HTTPError as exc:
+        headers = exc.headers or {}
+        probe = {"status": int(exc.code), "final_url": exc.geturl() or target,
+                 "content_type": (headers.get("Content-Type") or "").split(";")[0].strip()}
+        body = ""
+    except (urllib.error.URLError, TimeoutError, http.client.HTTPException, OSError, ValueError) as exc:
+        return {"error": str(getattr(exc, "reason", exc))[:300]}
+    probe["challenge"] = host_cookie_gate(body)
+    probe["note"] = ("The host returned a browser cookie challenge; the checkout page itself was not read."
+                     if probe["challenge"] else
+                     "The page answered; a completed purchase and the download are still unverified.")
+    return probe
 
 
 def text_file(path, limit=128000):
@@ -58,7 +102,8 @@ class Store:
         p = self.state.product(product_id)
         issues = []
         audit = {"checked_utc": utc(), "product_id": product_id, "title": p["title"],
-                 "scope": "local file; checkout delivery unverified", "checkout_url": p["checkout_url"]}
+                 "scope": "local file and checkout link response checked; purchase delivery unverified",
+                 "checkout_url": p["checkout_url"]}
         if not p["asset"]:
             issues.append("Choose the product file on the Store page.")
         else:
@@ -95,10 +140,33 @@ class Store:
                     issues.append("Product file changed during the check; check it again before exporting.")
         if not p["checkout_url"]:
             issues.append("Add the real checkout link before exporting a store listing.")
+        elif self.config.get("_skip_checkout_check"):
+            # Internal test switch; config files cannot set it because validate() drops unknown keys.
+            audit["checkout"] = {"skipped": True, "note": "Checkout link check skipped for this run."}
+        else:
+            # A dead or mistyped link currently looks exactly like a healthy listing.
+            probe = checkout_probe(p["checkout_url"])
+            audit["checkout"] = probe
+            if probe.get("error"):
+                issues.append("Checkout link did not answer: " + probe["error"])
+            elif probe["status"] >= 400:
+                issues.append(f"Checkout link answered HTTP {probe['status']} at {probe['final_url']}.")
         audit["issues"] = issues
         audit["local_pass"] = not issues
         self.state.save_audit(product_id, audit)
-        return {"ok": not issues, "summary": "Local product checks passed; checkout delivery still needs verification." if not issues else "Product needs attention: " + " ".join(issues), "audit": audit}
+        if issues:
+            summary = "Product needs attention: " + " ".join(issues)
+        elif audit["checkout"].get("skipped"):
+            summary = ("Local product checks passed. The checkout link check was skipped, so the page and "
+                       "a purchase remain unverified.")
+        elif audit["checkout"]["challenge"]:
+            summary = ("Local product checks passed and the checkout link answered, but the host returned a "
+                       "browser cookie challenge: the page itself was not read. Open the link in your browser; "
+                       "a purchase is still unverified.")
+        else:
+            summary = (f"Local product checks passed and the checkout link answered HTTP {audit['checkout']['status']} "
+                       f"at {audit['checkout']['final_url']}. That proves the page responds, not that a purchase completes.")
+        return {"ok": not issues, "summary": summary, "audit": audit}
 
     def save_draft(self, product_id, channel, content):
         draft_id = self.state.draft(product_id, channel, content)
@@ -127,13 +195,19 @@ class Store:
         if not description.strip():
             raise ValueError("Add or draft the listing description before exporting.")
         folder = self.output(product_id)
+        from .content import tracked_link
+        # The record keeps the plain link; the exported page hands out this channel's tagged one.
+        link = tracked_link(p["checkout_url"], "website", p["id"])
         esc = html.escape
-        page = "<!doctype html><html lang=\"en\"><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\"><title>" + esc(p["title"]) + "</title><style>body{max-width:760px;margin:64px auto;padding:24px;font:18px/1.6 system-ui;color:#172631}a{display:inline-block;padding:12px 24px;background:#164b45;color:white;border-radius:6px;text-decoration:none}p{white-space:pre-wrap}</style><main><h1>" + esc(p["title"]) + "</h1><p>" + esc(description) + "</p><a rel=\"noopener\" href=\"" + esc(p["checkout_url"], quote=True) + "\">View product and checkout</a></main></html>"
+        page = "<!doctype html><html lang=\"en\"><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\"><title>" + esc(p["title"]) + "</title><style>body{max-width:760px;margin:64px auto;padding:24px;font:18px/1.6 system-ui;color:#172631}a{display:inline-block;padding:12px 24px;background:#164b45;color:white;border-radius:6px;text-decoration:none}p{white-space:pre-wrap}</style><main><h1>" + esc(p["title"]) + "</h1><p>" + esc(description) + "</p><a rel=\"noopener\" href=\"" + esc(link, quote=True) + "\">View product and checkout</a></main></html>"
         (folder / "listing.html").write_text(page, encoding="utf-8")
         (folder / "description.txt").write_text(description, encoding="utf-8")
         (folder / "local_check.json").write_text(json.dumps(audit["audit"], indent=2), encoding="utf-8")
+        (folder / "links.json").write_text(json.dumps({"plain": p["checkout_url"], "website": link}, indent=2),
+                                           encoding="utf-8")
         return {"ok": True, "summary": "Exported listing files for review and upload.", "folder": str(folder),
-                "files": [str(folder / n) for n in ("listing.html", "description.txt", "local_check.json")],
+                "checkout_link": link,
+                "files": [str(folder / n) for n in ("listing.html", "description.txt", "local_check.json", "links.json")],
                 "published": False, "verification": "local file checked; checkout delivery unverified"}
 
     def queue(self):
@@ -169,6 +243,71 @@ class Store:
         return {"ok": True, "summary": f"{len(posts)} content records for @prompt_copy_studio.", "posts": posts,
                 "verification": "local queue only; account publication not independently checked"}
 
+    def _post_state(self, root, post_id):
+        """The content state.json, checked and keyed by post, plus one post's record."""
+        state_path = root / "state.json"
+        state = json.loads(text_file(state_path, 256000)) if state_path.exists() else {"posts": {}}
+        if not isinstance(state, dict) or not isinstance(state.get("posts"), dict):
+            raise ValueError("Invalid content state data; it was not changed.")
+        record = state["posts"].get(post_id, {})
+        if not isinstance(record, dict):
+            raise ValueError("Invalid post state; it was not changed.")
+        return state_path, state, record
+
+    @staticmethod
+    def _save_post_state(state_path, state, post_id, record):
+        state["posts"][post_id] = record
+        temp = state_path.parent / (".state-" + uuid.uuid4().hex[:12] + ".json")
+        temp.write_text(json.dumps(state, indent=2) + "\n", encoding="utf-8")
+        os.replace(temp, state_path)
+
+    def record_published(self, post_id, url):
+        """Record that a post was published, in the state.json the queue already reads.
+
+        The URL is the caller's own evidence; nothing here asks Instagram or checks the post.
+        """
+        root, posts, _ = self.queue()
+        if post_id not in {post["id"] for post in posts}:
+            raise ValueError("No post with that ID is in the content queue.")
+        link = web_address(str(url).strip())
+        state_path, state, record = self._post_state(root, post_id)
+        previous = str(record.get("published_url") or "")
+        record.update({"published_url": link[:2000], "recorded_utc": utc()})
+        self._save_post_state(state_path, state, post_id, record)
+        summary = ("Recorded the published URL for this post; the queue will skip it."
+                   if not previous or previous == link else
+                   "Recorded the published URL for this post, replacing the earlier one; the queue will skip it.")
+        return {"ok": True, "summary": summary, "post_id": post_id, "published_url": link,
+                "previous_url": previous, "published": True,
+                "verification": "recorded from your own report; no account request or publication check was made"}
+
+    def release_hold(self, post_id, reason=""):
+        """Release a hold by writing released_at into state.json, so the queue reads it as READY."""
+        root, posts, labels = self.queue()
+        post = next((item for item in posts if isinstance(item, dict) and item.get("id") == post_id), None)
+        if post is None:
+            raise ValueError("No post with that ID is in the content queue.")
+        label = next(item for item in labels if item["id"] == post_id)
+        if label["status"] == "recorded_published":
+            raise ValueError("That post is recorded as published; there is no hold to release.")
+        if not post.get("hold_reason"):
+            raise ValueError("That post is not on hold, so there is nothing to release.")
+        note = " ".join(str(reason or "").split())[:500]
+        state_path, state, record = self._post_state(root, post_id)
+        previous = str(record.get("released_at") or "")
+        record["released_at"] = utc()
+        if note:
+            record["release_note"] = note
+        self._save_post_state(state_path, state, post_id, record)
+        summary = ("Released the hold on this post; it is READY for Prepare next Instagram post."
+                   if label["status"] == "hold" else
+                   "Recorded the hold release again; the post stays READY.")
+        return {"ok": True, "summary": summary, "post_id": post_id, "released": True,
+                "hold_reason": label["hold_reason"], "released_before": bool(previous),
+                "release_note": note, "status": "ready",
+                "verification": ("recorded in the local content state only; no account request, upload "
+                                 "or publication check was made")}
+
     def instagram_prepare(self):
         root, posts, labels = self.queue()
         first = next((label for label in labels if label["status"] == "ready"), None)
@@ -190,9 +329,16 @@ class Store:
                 raise ValueError("A post asset is missing, empty or outside the content folder.")
             paths.append(path)
         caption = text_file(paths[-1], 10000).strip()
-        if not caption or len(caption) > 2200:
-            raise ValueError("Caption is empty or longer than 2,200 characters.")
-        return {"ok": True, "summary": "Prepared the next post's media order and caption for manual upload.",
+        if not caption:
+            raise ValueError("Caption is empty.")
+        from .content import instagram_checks
+        checks = instagram_checks(folder, [str(name) for name in media], caption)
+        if not checks["ok"]:
+            raise ValueError("This post would fail Instagram's limits: " + "; ".join(checks["problems"]) + ".")
+        return {"ok": True, "summary": ("Prepared the next post's media order and caption for manual upload; "
+                                           "it meets Instagram's published media and caption limits."),
                 "post_id": post["id"], "account": "prompt_copy_studio", "folder": str(folder),
                 "media": [str(p) for p in paths[:len(media)]], "caption": caption, "cover": str(paths[-2]),
-                "published": False, "verification": "local assets checked; no account request was made"}
+                "platform_checks": checks, "published": False,
+                "verification": ("local assets checked against Instagram's published limits; "
+                                 "no account request was made")}

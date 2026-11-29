@@ -21,10 +21,14 @@ REQUEST = (Path(__file__).parent / 'fixtures/compliance_request.txt').read_text(
 HTML = '<html><head><title>Test storefront</title><meta name="description" content="Test digital downloads"><meta name="viewport" content="width=device-width"></head><body><h1>Downloads</h1><p>A synthetic storefront for bounded inspection tests only. No actual customer records or paid delivery.</p></body></html>'
 
 
+CHECKOUT = {'status': 200, 'final_url': 'https://example.com/buy', 'content_type': 'text/html',
+            'challenge': False, 'note': 'The page answered; a completed purchase is still unverified.'}
+
+
 def fixture_worker(pipe, command, config, attachment, history):
     # Patch inside the spawned child. The task still runs the real dispatcher,
     # local catalog, PDF audit, report writer and Controller/UI event transport.
-    with patch('pcs_agent.website.fetch', return_value=(HTML, 'https://example.com', 'text/html', False)), patch('pcs_agent.runtime.Ollama', side_effect=AssertionError('Model must not be initialized')):
+    with patch('pcs_agent.website.fetch', return_value=(HTML, 'https://example.com', 'text/html', False)), patch('pcs_agent.runtime.Ollama', side_effect=AssertionError('Model must not be initialized')), patch('pcs_agent.store.checkout_probe', return_value=CHECKOUT):
         worker_entry(pipe, command, config, attachment, history)
 
 
@@ -33,6 +37,9 @@ class ComplianceTests(unittest.TestCase):
         self.temp = tempfile.TemporaryDirectory()
         self.root = Path(self.temp.name)
         self.config = validate({'data_dir': str(self.root / 'data'), 'workspace': str(self.root / 'workspace'), 'model': 'unavailable:2b'})
+        probe = patch('pcs_agent.store.checkout_probe', return_value=CHECKOUT)
+        probe.start()
+        self.addCleanup(probe.stop)
 
     def tearDown(self):
         self.temp.cleanup()

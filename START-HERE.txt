@@ -1,4 +1,4 @@
-STRIDENT.AI 3.3.11 DESKTOP UPDATE
+STRIDENT.AI 3.3.12 DESKTOP UPDATE
 
 Windows: Install-Strident.cmd, then Launch-Strident.cmd.
 Mac: In Terminal, enter the extracted app folder, then run:
@@ -35,6 +35,28 @@ the workspace. Both use saved product records, need no account and upload nothin
 3.3.11: "Rewrite instagram posts" and "Rewrite youtube pack <id>" run the same drafts
 through your selected local model for a human voice, fall back to the template when no
 model can answer, and keep the caption and description limits.
+3.3.12: "Audit product <id>" also fetches the checkout link and records its HTTP
+status, final address and content type. A link that errors or answers 400 or above
+fails the check and blocks the listing export; a page that answers is not proof a
+purchase completes.
+3.3.12: "Prepare next Instagram post" checks the card and caption against Instagram's published
+limits (4:5 to 1.91:1, JPEG/PNG up to 8 MB, 1-20 images, 2,200 characters, 30 hashtags) and
+refuses a post that would fail, naming the problem.
+3.3.12: The Store page has buttons for Instagram drafts, model rewrite, YouTube pack, prepare next
+post and record published post; no console typing needed.
+3.3.12: "Release instagram hold <id>" writes released_at into state.json so a held post is READY
+again; the Store page has the same button.
+3.3.12: "Record instagram post <id> <url>" records a published post in the content folder's
+state.json, so "Prepare next Instagram post" moves on instead of repeating it; the URL is
+your own report, not an account check.
+3.3.12: Every caption, YouTube description and exported listing carries a checkout link
+tagged for its channel (utm_source, utm_medium, utm_campaign=<product-id>), so Gumroad and
+site analytics can tell the channels apart; the product record keeps the plain link.
+3.3.12: A model rewrite may only state numbers the product record or the draft already
+contains; one that invents a price or page count is sent back once, then the template
+is used. Instagram drafts use one image per product from your local image service for
+the card, with no text drawn on it; the gradient card is kept when that service is
+not running, and card art you supplied yourself is never replaced.
 
 Releasing: run .\Tag-Strident-Release.ps1 -DryRun first, then .\Tag-Strident-Release.ps1.
 -DryRun reports the commit it would tag without creating or pushing a tag.

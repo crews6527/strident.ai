@@ -6,6 +6,20 @@ and Check-Strident (`diagnose_install.py`) all read that constant. The newest en
 must match it — `tests/test_version.py` fails the build when they disagree — and each
 release is tagged `v<version>` in Git.
 
+## [3.3.12] - 2026-11-29
+
+- `Audit product <id>` now fetches the product's checkout link once, bounded to eight seconds, and
+  records its HTTP status, final URL and content type in the audit. A link that cannot be reached,
+  times out or answers HTTP 400 or above is an issue: the local check fails and `Export listing`
+  refuses, so a dead or mistyped link stops looking like a healthy listing.
+- The audit and `store_audit` description keep the distinction: an answer proves the page responds,
+  not that a purchase, its download or the current price are correct. A host's browser cookie
+  challenge is recorded as unread rather than passed.
+- Redirects are followed only to public addresses, using the same target validation as the website
+  tools, so a checkout link cannot be used to reach a private network address.
+- The build constant, this changelog, the README, START-HERE and the integrity manifest report
+  3.3.12.
+
 ## [3.3.11] - 2026-11-29
 
 - `Generate Instagram posts` and `Create Instagram posts for <product-id>` write a caption
@@ -27,6 +41,46 @@ release is tagged `v<version>` in Git.
   times out or the answer is empty or truncated: the result reports the fallback and its reason
   instead of failing the draft, and a rewritten caption keeps its previous text in
   `caption.previous.txt`.
+- Instagram drafts now take their card art from the local image service (`images.request`,
+  AUTOMATIC1111-compatible, bounded to 120 s): one 640×800 image per product, prompted with the
+  product title and description and a negative prompt against text, with nothing drawn onto the
+  image. The gradient card is kept when the service is unavailable, not configured or returns an
+  unusable answer, and the reason is reported with the draft.
+- Generated Instagram posts are checked against Instagram's published feed limits before handover:
+  aspect ratio inside 4:5 to 1.91:1, JPEG or PNG up to 8 MB, 1-20 images, carousel items sharing the
+  first image's ratio, a caption of at most 2,200 characters, 30 hashtags and 20 @mentions. `Prepare
+  next Instagram post` refuses a post that would fail and lists every problem; drafting reports the same
+  checks per post. The caption templates now cap hashtags at the five the help centre describes, and a
+  PNG is noted as app-only because the publishing API takes JPEG. Limits come from Meta's IG User Media
+  reference, read 2026-11-29; they are published limits, not proof that Instagram accepts an upload.
+- `Release instagram hold <post-id>` (also `Clear instagram hold <id>`, the `instagram_release` tool and
+  a `Release hold` button on the Store page) writes `released_at` and an optional `release_note` into the
+  content state the queue reads, so a held post is READY again and `Prepare next Instagram post` can pick
+  it up. Other posts' records are preserved; an unknown post, a post that is not on hold, and a post
+  already recorded as published are refused without a write.
+- The Store page now has buttons for `Generate Instagram drafts`, `Rewrite with my model`, `YouTube pack`,
+  `Prepare next post` and `Record published post`. Each submits the same reviewed command the console uses
+  (a selected product narrows the draft to that product), and the record button asks for the post ID and
+  URL, refusing a blank ID or a non-public link before anything is submitted.
+- `Record instagram post <post-id> <url>` (also `Mark instagram post <id> published at <url>` and the
+  `instagram_record` tool) writes `published_url` and `recorded_utc` into the content folder's
+  `state.json`, the file the queue already reads. A recorded post reports as `recorded_published` and
+  `Prepare next Instagram post` moves on, so the queue can finally drain. Other post records are
+  preserved, a replacement URL reports the one it replaced, and an unknown post ID or a non-public
+  URL is refused with no write.
+- Generated content now tags the checkout link per channel: Instagram captions and YouTube
+  descriptions carry `utm_source=instagram|youtube&utm_medium=social`, and the exported listing page
+  carries `utm_source=website&utm_medium=listing`, each with `utm_campaign=<product-id>`. The product
+  record keeps its plain link, an existing UTM on that link is replaced instead of duplicated, a
+  model rewrite that repeats the plain link has it upgraded in place, and the export folder gains
+  `links.json` with the plain and tagged versions so the attribution can be checked.
+- A deterministic claim guard now checks model rewrites: every number, price, percentage and page
+  count (including counts written in words, and `2,200` versus `2200`) must already appear in the
+  product record or the draft template. A rewrite that states one that does not is sent back once
+  with the offending numbers named; if the second answer still invents one, the template is used and
+  the reason is reported. No model is asked to judge this, so the rule cannot drift.
+- An existing `card.png` you supplied is never replaced; only the app's own deterministic
+  placeholder is upgraded when the image service answers on a later run.
 - Both generators build only from the saved product record, so they invent no benefits and
   claim no page counts or results the store has not checked.
 - The build constant, this changelog, the README, START-HERE and the integrity manifest

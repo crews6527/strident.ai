@@ -39,6 +39,20 @@ def request(config, path, payload=None):
         raise RuntimeError('Local image API unavailable or timed out. Start AUTOMATIC1111 with --api and a loaded model. No retry was sent; generation may still be running. Detail: ' + str(exc)) from exc
 
 
+def decode_png(data):
+    """Validate a txt2img response and return the single PNG's bytes."""
+    images = data.get('images') if isinstance(data, dict) else None
+    if not isinstance(images, list) or len(images) != 1 or not isinstance(images[0], str):
+        raise ValueError('Image API must return exactly one base64 image.')
+    encoded = images[0]
+    if encoded.startswith('data:image/png;base64,'):
+        encoded = encoded.split(',', 1)[1]
+    raw = base64.b64decode(encoded, validate=True)
+    if not raw.startswith(b'\x89PNG\r\n\x1a\n') or len(raw) > 8_000_000:
+        raise ValueError('Expected a PNG image no larger than 8 MB; no file saved.')
+    return raw
+
+
 def image_task(command, config, emit, metrics):
     if config.get('_member_mode'):
         raise PermissionError('Local image generation is administrator-only.')
@@ -64,15 +78,7 @@ def image_task(command, config, emit, metrics):
         folder.mkdir(parents=True, exist_ok=True)
         data = request(config, '/sdapi/v1/txt2img', {'prompt': prompt, 'steps': 20, 'width': 512,
                        'height': 512, 'batch_size': 1, 'n_iter': 1, 'send_images': True, 'save_images': False})
-        images = data.get('images') if isinstance(data, dict) else None
-        if not isinstance(images, list) or len(images) != 1 or not isinstance(images[0], str):
-            raise ValueError('Image API must return exactly one base64 image.')
-        encoded = images[0]
-        if encoded.startswith('data:image/png;base64,'):
-            encoded = encoded.split(',', 1)[1]
-        raw = base64.b64decode(encoded, validate=True)
-        if not raw.startswith(b'\x89PNG\r\n\x1a\n') or len(raw) > 8_000_000:
-            raise ValueError('Expected a PNG image no larger than 8 MB; no file saved.')
+        raw = decode_png(data)
         if folder.is_symlink() or folder.is_junction() or folder.resolve().parent != root:
             raise ValueError('Generated directory changed during the request.')
         path = folder / ('image-' + uuid.uuid4().hex + '.png')

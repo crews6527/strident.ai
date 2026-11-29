@@ -31,6 +31,12 @@ class RepairTests(unittest.TestCase):
         self.temp = tempfile.TemporaryDirectory()
         self.config = validate({"data_dir": self.temp.name, "workspace": self.temp.name,
                                 "model": "task:2b", "text_model": "writing:1b"})
+        # Product audits must not reach the network for a checkout link.
+        probe = patch("pcs_agent.store.checkout_probe", return_value={
+            "status": 200, "final_url": "https://example.com/book", "content_type": "text/html",
+            "challenge": False, "note": "The page answered; a purchase is still unverified."})
+        probe.start()
+        self.addCleanup(probe.stop)
 
     def tearDown(self):
         self.temp.cleanup()

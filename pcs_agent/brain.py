@@ -9,7 +9,7 @@ from .tools import direct_command
 READ_ONLY = {"help", "search_web", "show_search_results", "read_web", "check_web",
              "store_website", "list_files", "read_file", "instagram_queue",
              "store_products", "memory_list", "website_audit", "website_links"}
-SIDE_EFFECTS = {"open_app", "open_url", "instagram_prepare", "instagram_drafts", "youtube_pack", "store_audit",
+SIDE_EFFECTS = {"open_app", "open_url", "instagram_prepare", "instagram_drafts", "instagram_record", "instagram_release", "youtube_pack", "store_audit",
                 "store_export_listing", "store_save_draft", "gumroad_products",
                 "memory_save", "memory_forget", "website_report", "open_store"}
 
@@ -33,7 +33,8 @@ def tool_names(command):
     if re.search(r"\b(?:file|files|folder|workspace|attachment|attached)\b", text):
         names.update({"list_files", "read_file"})
     if "instagram" in text:
-        names.update({"instagram_queue", "instagram_prepare", "instagram_drafts"})
+        names.update({"instagram_queue", "instagram_prepare", "instagram_drafts", "instagram_record",
+                      "instagram_release"})
     if "youtube" in text:
         names.add("youtube_pack")
     if re.search(r"\b(?:open|launch|start|run|calculator|notepad)\b", text):

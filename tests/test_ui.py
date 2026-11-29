@@ -4,8 +4,9 @@ from pathlib import Path
 import tempfile
 import time
 import unittest
-from PyQt6.QtWidgets import QApplication
+from PyQt6.QtWidgets import QApplication, QPushButton
 from pcs_agent.config import validate
+from pcs_agent.tools import direct_command
 from pcs_agent.ui import ConsoleWindow, Settings
 from pcs_agent.storage import State
 from pypdf import PdfWriter
@@ -108,6 +109,50 @@ class UiTests(unittest.TestCase):
         self.assertIn("TOOL EVIDENCE", self.window.results.toPlainText())
         self.assertTrue(record["evidence"][0]["ok"])
 
+    def test_store_page_draft_buttons_submit_routable_commands(self):
+        self.window.navigate("Store")
+        page = self.window.store_page
+        labels = [button.text() for button in page.findChildren(QPushButton)]
+        for label in ("Generate Instagram drafts", "Rewrite with my model", "YouTube pack",
+                      "Prepare next post", "Record published post", "Release hold"):
+            self.assertIn(label, labels)
+        sent = []
+        original = self.window.submit
+        self.window.submit = sent.append
+        try:
+            page.current_id = "study-guide"
+            page.instagram_drafts()
+            page.instagram_rewrite()
+            page.youtube_pack()
+            page.prepare_next()
+            page.current_id = ""
+            page.instagram_drafts()
+            page.instagram_rewrite()
+        finally:
+            self.window.submit = original
+        self.assertEqual(sent, ["Generate Instagram posts for study-guide",
+                                "Rewrite Instagram posts for study-guide",
+                                "Create YouTube pack study-guide",
+                                "Prepare next Instagram post",
+                                "Generate Instagram posts", "Rewrite Instagram posts"])
+        self.assertEqual(direct_command("Release instagram hold draft-study-guide"),
+                         ("instagram_release", {"post_id": "draft-study-guide", "reason": ""}))
+        for command in sent:
+            self.assertIsNotNone(direct_command(command))
+
+    def test_record_button_command_is_validated_before_submitting(self):
+        self.window.navigate("Store")
+        page = self.window.store_page
+        self.assertEqual(page.record_command(" draft-study-guide ", " https://www.instagram.com/p/abc/ "),
+                         "Record instagram post draft-study-guide https://www.instagram.com/p/abc/")
+        routed = direct_command(page.record_command("draft-study-guide", "https://www.instagram.com/p/abc/"))
+        self.assertEqual(routed, ("instagram_record", {"post_id": "draft-study-guide",
+                                                        "url": "https://www.instagram.com/p/abc/"}))
+        for post_id, url in (("", "https://www.instagram.com/p/abc/"), ("draft-x", "not-a-url"),
+                             ("draft-x", "http://127.0.0.1/post")):
+            with self.assertRaises(ValueError):
+                page.record_command(post_id, url)
+
     def test_store_form_to_spawned_pdf_audit(self):
         self.window.close()
         with tempfile.TemporaryDirectory() as folder:
@@ -125,7 +170,8 @@ class UiTests(unittest.TestCase):
             store.checkout.setText("https://example.com/buy")
             store.pages.setText("1")
             store.save_product()
-            store.audit()
+            # The audit now probes the checkout link; skip that network step for this UI-flow test.
+            self.window.submit("Audit product " + store.current_id, config=config | {"_skip_checkout_check": True})
             # A spawned worker imports Python on Windows; allow for a loaded machine.
             deadline = time.monotonic() + 30
             while time.monotonic() < deadline:

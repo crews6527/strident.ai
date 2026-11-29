@@ -74,7 +74,17 @@ class StorePage(QWidget):
         self.apply_button.clicked.connect(self.apply_description)
         row.addWidget(self.apply_button)
         root.addLayout(row)
-        self.status = QLabel("Add a product or connect Gumroad. File checks verify your local file; checkout delivery needs a separate check.")
+        root.addWidget(QLabel("Instagram and YouTube drafts (local files for review; nothing is posted)"))
+        row = QHBoxLayout()
+        for text, callback in (("Generate Instagram drafts", self.instagram_drafts),
+                               ("Rewrite with my model", self.instagram_rewrite),
+                               ("YouTube pack", self.youtube_pack), ("Prepare next post", self.prepare_next),
+                               ("Record published post", self.record_post), ("Release hold", self.release_hold)):
+            button = QPushButton(text)
+            button.clicked.connect(callback)
+            row.addWidget(button)
+        root.addLayout(row)
+        self.status = QLabel("Add a product or connect Gumroad. File checks verify your local file and whether the checkout link answers; a purchase and its download need a separate check.")
         self.status.setWordWrap(True)
         root.addWidget(self.status)
         self.rows = []
@@ -171,6 +181,76 @@ class StorePage(QWidget):
     def ask_draft(self):
         if self.current_id:
             self.console.submit("Draft listing for " + self.current_id)
+
+    def instagram_drafts(self):
+        command = "Generate Instagram posts" + (" for " + self.current_id if self.current_id else "")
+        self.console.submit(command)
+        self.status.setText("Drafting Instagram posts into your content folder. Captions and card art stay local for review.")
+
+    def instagram_rewrite(self):
+        command = "Rewrite Instagram posts" + (" for " + self.current_id if self.current_id else "")
+        self.console.submit(command)
+        self.status.setText("Rewriting captions through your selected local model. The template is kept when the model cannot answer.")
+
+    def youtube_pack(self):
+        if not self.current_id:
+            self.error(ValueError("Choose a product first; a YouTube pack belongs to one product."))
+            return
+        self.console.submit("Create YouTube pack " + self.current_id)
+        self.status.setText("Writing a local YouTube pack for this product. Nothing is uploaded or scheduled.")
+
+    def prepare_next(self):
+        self.console.submit("Prepare next Instagram post")
+        self.status.setText("Checking the next READY post. Media paths and the caption are for your manual upload.")
+
+    def release_hold(self):
+        post_id, accepted = QInputDialog.getText(
+            self, "Release an Instagram hold",
+            "Post ID from Show my instagram queue. The post becomes READY again; nothing is uploaded.",
+            QLineEdit.EchoMode.Normal, "draft-" + self.current_id if self.current_id else "")
+        if accepted and post_id.strip():
+            self.console.submit("Release instagram hold " + post_id.strip())
+            self.status.setText("Releasing the hold in the content state; the post becomes READY for the next prepare.")
+
+    def record_command(self, post_id, url):
+        """The console command for a record, validated before anything is submitted."""
+        from .tools import public_url
+        post_id = str(post_id).strip()
+        if not post_id:
+            raise ValueError("Enter the post ID from Show my instagram queue.")
+        return "Record instagram post " + post_id + " " + public_url(str(url).strip())
+
+    def record_post(self):
+        dialog = QDialog(self)
+        dialog.setWindowTitle("Record a published Instagram post")
+        form = QFormLayout(dialog)
+        post_id = QLineEdit("draft-" + self.current_id if self.current_id else "")
+        post_id.setPlaceholderText("draft-<product-id>")
+        url = QLineEdit()
+        url.setPlaceholderText("https://www.instagram.com/p/...")
+        form.addRow("Post ID", post_id)
+        form.addRow("Published URL", url)
+        buttons = QHBoxLayout()
+        ok = QPushButton("Record")
+        ok.setDefault(True)
+        cancel = QPushButton("Cancel")
+        buttons.addWidget(ok)
+        buttons.addWidget(cancel)
+        form.addRow(buttons)
+        cancel.clicked.connect(dialog.reject)
+
+        def accept():
+            try:
+                command = self.record_command(post_id.text(), url.text())
+            except Exception as exc:
+                QMessageBox.warning(dialog, "Record published post", str(exc))
+                return
+            dialog.accept()
+            self.console.submit(command)
+            self.status.setText("Recording your published URL in the content state; the queue will skip this post.")
+
+        ok.clicked.connect(accept)
+        dialog.exec()
 
     def connect_gumroad(self):
         token, accepted = QInputDialog.getText(self, "Connect Gumroad for this session", "Enter your Gumroad API access token, not your account password.\nIt is kept in memory until this agent closes.", QLineEdit.EchoMode.Password)
