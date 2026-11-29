@@ -96,7 +96,7 @@ Try `Help`, `Open Notepad`, `Read my website`, `Check my website`, `List files`,
 
 Long requests to inspect a website for several security, privacy, SEO or compliance items now use a bounded check route with no Ollama request. The original request, public-page evidence, registered local product checks and remaining work are saved under `workspace/website_reports/compliance-*/`. A blocked website does not prevent the product checks. Up to ten local files are attempted, with 20 MB per-file and 60 MB batch limits; deferred product IDs are listed for separate checks. The task remains `needs_attention` because source implementation, hosting changes, legal review and store approval are separate work. See [compliance check scope](docs/compliance-checks.md).
 
-The website address is configured in Settings. Page reports and listing exports are saved locally. The local authenticated preview is available on demand. This desktop application has no hosting upload adapter, public hosted agent endpoint, live Ring camera connection or background microphone capture. It does not publish website changes automatically. **Keep in tray** keeps it available while Windows is running and awake.
+The website address is configured in Settings. Page reports and listing exports are saved locally. The local authenticated preview is available on demand; its routes, inputs and session rules are documented in [API_REFERENCE.md](API_REFERENCE.md). This desktop application has no hosting upload adapter, public hosted agent endpoint, live Ring camera connection or background microphone capture. It does not publish website changes automatically. **Keep in tray** keeps it available while Windows is running and awake.
 
 ## Personal data and backup
 
@@ -119,6 +119,8 @@ The installer runs `verify_app.py`, which isolates the tests from your personal 
 Run `Test-Ollama.cmd` to test the configured model with a short, bounded request. An Ollama server responding to a version check does not establish that its selected model can generate a reply.
 
 Run `Verify-Idle.cmd` for a thirty-second console CPU sample. It uses temporary app data, blocks and counts attempted Ollama requests, and reports only the console process. It does not measure microphone hardware or other processes. `inspect_directory.py` inventories this project by default and writes reports without moving or deleting inspected files.
+
+Run `Verify-Manifest.cmd` after changing any shipped file: it compares `SHA256SUMS.txt` with the tracked tree and lists a file that is missing, extra, altered or still untracked. `Verify-Manifest.cmd --write` regenerates the manifest in the committed order once the new files are added to git, so a documentation edit cannot ship a package that fails its own checksum check.
 
 [Verification](docs/verification.md) records the checks performed on this cleaned source and their limits. Windows shortcuts, tray behavior, actual model speed and live account operations still require checks on the Windows computer.
 
