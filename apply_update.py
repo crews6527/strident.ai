@@ -53,6 +53,24 @@ def manifest_files(source):
     return files
 
 
+def installed_files(target):
+    """Files the installed package listed before this update, or none if it has no manifest."""
+    try:
+        text = (target / 'SHA256SUMS.txt').read_text(encoding='utf-8')
+    except OSError:
+        return []
+    names = []
+    for line in text.splitlines():
+        if not line.strip():
+            continue
+        _, separator, relative = line.partition('  ')
+        path = Path(relative)
+        if not separator or not relative or path.is_absolute() or '..' in path.parts:
+            raise ValueError('The installed SHA256SUMS.txt has an unusable path: ' + repr(relative))
+        names.append(relative)
+    return names
+
+
 def interpreter(target):
     return target / ('.venv/Scripts/python.exe' if sys.platform == 'win32' else '.venv/bin/python')
 
@@ -102,7 +120,7 @@ def install(source, target, files, verifier=verify):
     backup.mkdir(parents=True)
     if not backup.resolve().is_relative_to(target.resolve()):
         raise ValueError('Backup folder resolves outside the installation.')
-    original = []
+    original, removed = [], []
     for relative in files:
         path = target / relative
         if path.exists():
@@ -111,7 +129,18 @@ def install(source, target, files, verifier=verify):
             saved.parent.mkdir(parents=True, exist_ok=True)
             shutil.copy2(path, saved)
             original.append(relative)
-    (backup / 'restore-index.json').write_text(json.dumps({'original_files': original, 'new_files': [p for p in files if p not in original]}, indent=2), encoding='utf-8')
+    # Files the previous package listed but this one does not: archived reports, renamed docs.
+    for relative in installed_files(target):
+        path = target / relative
+        if relative in files or not path.is_file():
+            continue
+        if not path.resolve().is_relative_to(target.resolve()):
+            raise ValueError('An installed path resolves outside the chosen folder: ' + relative)
+        saved = backup / relative
+        saved.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(path, saved)
+        removed.append(relative)
+    (backup / 'restore-index.json').write_text(json.dumps({'original_files': original, 'new_files': [p for p in files if p not in original], 'removed_files': removed}, indent=2), encoding='utf-8')
     changed = []
     try:
         for relative in files:
@@ -124,11 +153,17 @@ def install(source, target, files, verifier=verify):
             finally:
                 temp.unlink(missing_ok=True)
             changed.append(relative)
+        for relative in removed:
+            (target / relative).unlink(missing_ok=True)
         verifier(target)
     except Exception:
         for relative in reversed(changed):
             if relative in original: shutil.copy2(backup / relative, target / relative)
             else: (target / relative).unlink(missing_ok=True)
+        for relative in removed:
+            path = target / relative
+            path.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(backup / relative, path)
         print('Source changes rolled back. Backup: ' + str(backup), flush=True)
         print('Dependencies installed by pip remain installed; personal settings/database were not part of this update.', flush=True)
         raise

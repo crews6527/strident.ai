@@ -120,7 +120,7 @@ embedded credentials is rejected when settings are loaded or saved (see [CONFIG.
 | `Verify-Manifest.cmd` | `verify_manifest.py`: compares `SHA256SUMS.txt` with the tracked tree. Add `--write` to regenerate it in the committed order; it refuses while a shipped file is still untracked. |
 | `Live-Test.cmd` | Starts the real server with isolated `.live-test` data for account and preview checks. |
 | `Recover-Strident.cmd` | Rebuilds a broken `.venv` in this folder. Refuses while this copy is running. |
-| `Apply-Strident-Update.cmd` | Updates an installed copy from a separately extracted package, with backup and rollback. |
+| `Apply-Strident-Update.cmd` | Updates an installed copy from a separately extracted package, with backup and rollback. Removes source files the new manifest no longer lists; the backup holds them. |
 
 The automated suite runs from the package folder:
 

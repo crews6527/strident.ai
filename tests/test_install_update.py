@@ -55,6 +55,36 @@ class InstallationTests(unittest.TestCase):
         self.assertEqual((self.target/'config.json').read_bytes(),b'private settings')
         self.assertEqual((self.target/'studio.sqlite3').read_bytes(),b'private database')
 
+    def test_update_removes_files_the_new_manifest_no_longer_lists(self):
+        old = ('main.py', 'REPAIR-3.3.3.md', 'docs/history/verification.md')
+        (self.target/'REPAIR-3.3.3.md').write_text('old repair notes')
+        (self.target/'docs/history').mkdir(parents=True)
+        (self.target/'docs/history/verification.md').write_text('archived record')
+        (self.target/'personal.txt').write_text('never part of the package')
+        (self.target/'SHA256SUMS.txt').write_text(''.join('a'*64+'  '+name+'\n' for name in old))
+        backup = install(self.source, self.target, manifest_files(self.source), Mock())
+        self.assertFalse((self.target/'REPAIR-3.3.3.md').exists())
+        self.assertFalse((self.target/'docs/history/verification.md').exists())
+        self.assertTrue((self.target/'personal.txt').is_file())
+        self.assertEqual((backup/'REPAIR-3.3.3.md').read_text(), 'old repair notes')
+        index = json.loads((backup/'restore-index.json').read_text())
+        self.assertEqual(sorted(index['removed_files']), ['REPAIR-3.3.3.md', 'docs/history/verification.md'])
+
+    def test_failed_verification_restores_files_the_update_removed(self):
+        (self.target/'REPAIR-3.3.3.md').write_text('old repair notes')
+        (self.target/'SHA256SUMS.txt').write_text('a'*64+'  main.py\n'+'a'*64+'  REPAIR-3.3.3.md\n')
+        with self.assertRaises(RuntimeError):
+            install(self.source, self.target, manifest_files(self.source), Mock(side_effect=RuntimeError('failed check')))
+        self.assertEqual((self.target/'REPAIR-3.3.3.md').read_text(), 'old repair notes')
+        self.assertEqual((self.target/'main.py').read_text(), 'old main.py')
+        self.assertFalse((self.target/'pcs_agent/compliance.py').exists())
+
+    def test_unusable_installed_manifest_path_stops_the_update(self):
+        (self.target/'SHA256SUMS.txt').write_text('a'*64+'  ../escape.md\n')
+        with self.assertRaisesRegex(ValueError, 'unusable path'):
+            install(self.source, self.target, manifest_files(self.source), Mock())
+        self.assertEqual((self.target/'main.py').read_text(), 'old main.py')
+
     def test_verification_failure_rolls_back_old_files_and_removes_only_added_source(self):
         original=(self.target/'main.py').read_bytes()
         with self.assertRaises(RuntimeError):

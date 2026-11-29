@@ -19,6 +19,9 @@ this release.
 - New shipped documentation: SETUP.md, CONFIG.md, API_REFERENCE.md.
 - `verify_manifest.py` / `Verify-Manifest.cmd` verify or regenerate `SHA256SUMS.txt`. CI runs the
   full unit suite on Linux and dry-runs the release-tag script on Windows.
+- `Apply-Strident-Update.cmd` now deletes source files the new manifest no longer lists (archived
+  or renamed docs) and restores them if verification fails; files outside the package are never
+  touched.
 - Repair reports, dated test and idle results, and the earlier audits moved to `docs/history/`,
   so `docs/` describes this build only. `docs/live-preview.md` lost a stale "historical" line but
   keeps the current phone setup text.
@@ -31,7 +34,7 @@ this release.
 | `tests.test_core` (routing, tools, runtime, inventory) | 37 passed |
 | `tests.test_version` (version format, newest CHANGELOG entry, uniqueness/order, README heading, START-HERE banner) | 5 passed |
 | `tests.test_verify_manifest` (committed order, insertion, removal, checksum/missing/extra, untracked-file reporting, parse rejection) | 6 passed |
-| `tests.test_install_update` (in-place update preserving settings and database, rollback on failed verification, model diagnostic) | 9 passed, with `psutil` installed |
+| `tests.test_install_update` (in-place update preserving settings and database, removal of files the new manifest drops, rollback restoring everything, model diagnostic) | 12 passed, with `psutil` installed |
 | Manifest: `verify_manifest.py` | "covers all 142 tracked source files", no missing, extra or mismatched entries |
 | CI manifest job logic, emulated locally | `missing: []`, `extra: []`, 142 files |
 | Each of the four release commits, extracted with `git archive` and re-hashed | manifest matches its own tree at every commit (136, 137, 140, 140 files) |
