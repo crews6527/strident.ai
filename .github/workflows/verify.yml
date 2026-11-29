@@ -109,6 +109,23 @@ jobs:
             exit 1
           }
           Write-Host 'Release commit resolution works and no tag was created.'
+      - name: Dry-run the release tag script under Windows PowerShell 5.1
+        if: runner.os == 'Windows'
+        shell: powershell
+        run: |
+          Write-Host ('Windows PowerShell ' + $PSVersionTable.PSVersion)
+          if ($PSVersionTable.PSVersion.Major -ne 5) { throw 'This step must run in Windows PowerShell 5.1, the shell the .cmd wrappers and the tagging PC use.' }
+          $before = @(& git tag --list)
+          & .\Tag-Strident-Release.ps1 -DryRun
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $after = @(& git tag --list)
+          $created = @(Compare-Object -ReferenceObject $before -DifferenceObject $after)
+          if ($created.Count -ne 0) {
+            Write-Host 'The dry run changed the local tags:'
+            $created | Format-Table | Out-String | Write-Host
+            exit 1
+          }
+          Write-Host 'Windows PowerShell 5.1 resolved the release commit and created no tag.'
       - name: Exercise Windows environment recovery
         if: runner.os == 'Windows'
         shell: pwsh
