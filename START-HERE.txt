@@ -1,4 +1,4 @@
-STRIDENT.AI 3.3.10 DESKTOP UPDATE
+STRIDENT.AI 3.3.11 DESKTOP UPDATE
 
 Windows: Install-Strident.cmd, then Launch-Strident.cmd.
 Mac: In Terminal, enter the extracted app folder, then run:
@@ -28,6 +28,13 @@ matches the source tree; the build, this file and the manifest all report 3.3.9.
 3.3.10: "open netflix", "open youtube", "open gmail" and similar named sites go to
 the default browser instead of asking you to register an app; other names still use
 Settings > Apps, and a registered app with the same name still launches.
+3.3.11: "Generate instagram posts" writes a caption and card per saved product into
+your Instagram content folder and queues it for manual upload; "Create youtube pack
+<id>" writes title options, description, tags, thumbnail text and script beats into
+the workspace. Both use saved product records, need no account and upload nothing.
+3.3.11: "Rewrite instagram posts" and "Rewrite youtube pack <id>" run the same drafts
+through your selected local model for a human voice, fall back to the template when no
+model can answer, and keep the caption and description limits.
 
 Releasing: run .\Tag-Strident-Release.ps1 -DryRun first, then .\Tag-Strident-Release.ps1.
 -DryRun reports the commit it would tag without creating or pushing a tag.

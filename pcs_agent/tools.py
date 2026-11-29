@@ -51,6 +51,8 @@ TOOLS = [
     ("read_file", "Read a text file inside the configured workspace or the explicitly attached file. No arbitrary computer-wide access.", {"path": "string"}),
     ("instagram_queue", "Read the configured Instagram content queue as data. Includes holds; publication records are not independent account evidence.", {}),
     ("instagram_prepare", "Check the next READY post and return ordered media paths and caption for manual upload. No publishing or script execution.", {}),
+    ("instagram_drafts", "Write captions and branded cards for saved products into the configured content queue for review and manual upload. Empty product_id drafts every saved product. Pass rewrite=model to rewrite captions through the selected local model; the template is used when it cannot answer. No account access or publishing.", {"product_id": "string", "rewrite": "string"}),
+    ("youtube_pack", "Write a local YouTube content pack for a product: title options, description, tags, thumbnail text and script beats. Pass rewrite=model to rewrite the description through the selected local model; the template is used when it cannot answer. Does not read the channel, upload or schedule.", {"product_id": "string", "rewrite": "string"}),
     ("store_products", "List saved product IDs, local files and checkout links. Local records are not live purchase verification.", {}),
     ("store_audit", "Check the selected local product file, SHA-256 and total PDF page count against its recorded expectation. Does not verify checkout delivery.", {"product_id": "string"}),
     ("store_export_listing", "Export the checked product's listing HTML and text to a new draft folder. Does not modify the website or publish.", {"product_id": "string"}),
@@ -124,6 +126,19 @@ def direct_command(text: str):
         return "instagram_queue", {}
     if lower in {"prepare next instagram post", "prepare next prompt copy studio post"}:
         return "instagram_prepare", {}
+    if lower in {"generate instagram posts", "create instagram posts", "draft instagram posts",
+                 "generate instagram content", "create instagram content"}:
+        return "instagram_drafts", {"product_id": "", "rewrite": ""}
+    if lower in {"rewrite instagram posts", "rewrite instagram content", "rewrite my instagram posts"}:
+        return "instagram_drafts", {"product_id": "", "rewrite": "model"}
+    match = re.fullmatch(r"(?:generate|create|draft|rewrite) instagram (?:posts?|content)(?: for| from)?\s+([A-Za-z0-9_-]{1,80})", clean, re.I)
+    if match:
+        mode = "model" if clean.casefold().startswith("rewrite") else ""
+        return "instagram_drafts", {"product_id": match.group(1), "rewrite": mode}
+    match = re.fullmatch(r"(?:generate|create|draft|rewrite) (?:a |the )?youtube (?:pack|content|description|video plan)(?: for| from)?\s+([A-Za-z0-9_-]{1,80})", clean, re.I)
+    if match:
+        mode = "model" if clean.casefold().startswith("rewrite") else ""
+        return "youtube_pack", {"product_id": match.group(1), "rewrite": mode}
     if lower in {"show my products", "list my products", "store products", "show store products"}:
         return "store_products", {}
     if lower in {"sync gumroad", "load gumroad products", "list gumroad products"}:
@@ -220,6 +235,11 @@ def format_tool_result(result: dict) -> str:
     for key in ("products", "entries", "facts", "posts", "files", "audit"):
         if result.get(key):
             lines.extend(["", json.dumps(result[key], indent=2, ensure_ascii=False)])
+    if result.get("model_fallbacks"):
+        lines.extend(["", *(str(v) for v in result["model_fallbacks"]),
+                      "[The template was written instead of a model rewrite.]"])
+    if result.get("model_error"):
+        lines.append("[The template was written: " + str(result["model_error"]) + "]")
     if result.get("truncated"):
         lines.append("[Only a bounded preview was retrieved.]")
     return "\n".join(lines).strip()
@@ -319,7 +339,7 @@ class ToolRunner:
     def run(self, name: str, arguments: dict) -> dict:
         specs = {n: a for n, _, a in TOOLS}
         if name == "help":
-            return {"ok": True, "summary": "Try /capabilities for generative features; /create <request> for a draft; /team <request> for four agent stages; /bots for saved agent teams and /bots <team-id> :: <task> to run one; /image <description> for a local image (requires image service). Ready for tasks. Try: Check my website; Check my website for broken links; Read my website; Open my website; Save website report; List files; Show my products; Audit product <id>; Export listing <id>; Sync Gumroad; Show memory; Open Notepad; Search the web for <topic>. These commands work without model inference. Writing and complex requests use your selected local model. Coding page: write Python projects and test/debug them in Docker. Console: sandbox status; /code project-name describe the task; /testcode project-name. Coding requires a working Linux Docker engine and python:3.12-slim image. Live hosting edits require a hosting connection, which this app does not yet have.", "tools": [n for n, _, _ in TOOLS]}
+            return {"ok": True, "summary": "Try /capabilities for generative features; /create <request> for a draft; /team <request> for four agent stages; /bots for saved agent teams and /bots <team-id> :: <task> to run one; /image <description> for a local image (requires image service). Ready for tasks. Try: Check my website; Check my website for broken links; Read my website; Open my website; Save website report; List files; Show my products; Audit product <id>; Export listing <id>; Generate Instagram posts; Rewrite Instagram posts; Create YouTube pack <id>; Sync Gumroad; Show memory; Open Notepad; Search the web for <topic>. These commands work without model inference. Writing and complex requests use your selected local model. Coding page: write Python projects and test/debug them in Docker. Console: sandbox status; /code project-name describe the task; /testcode project-name. Coding requires a working Linux Docker engine and python:3.12-slim image. Live hosting edits require a hosting connection, which this app does not yet have.", "tools": [n for n, _, _ in TOOLS]}
         if name not in specs or not isinstance(arguments, dict):
             raise ValueError("Unknown tool or invalid arguments.")
         if set(arguments) != set(specs[name]) or any(not isinstance(v, str) for v in arguments.values()):
@@ -457,6 +477,14 @@ class ToolRunner:
     def instagram_prepare(self):
         from .store import Store
         return Store(self.config).instagram_prepare()
+
+    def instagram_drafts(self, product_id, rewrite):
+        from .content import Content
+        return Content(self.config).instagram_drafts(product_id, rewrite)
+
+    def youtube_pack(self, product_id, rewrite):
+        from .content import Content
+        return Content(self.config).youtube_pack(product_id, rewrite)
 
     def store_products(self):
         from .store import Store

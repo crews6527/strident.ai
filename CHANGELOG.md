@@ -6,6 +6,32 @@ and Check-Strident (`diagnose_install.py`) all read that constant. The newest en
 must match it — `tests/test_version.py` fails the build when they disagree — and each
 release is tagged `v<version>` in Git.
 
+## [3.3.11] - 2026-11-29
+
+- `Generate Instagram posts` and `Create Instagram posts for <product-id>` write a caption
+  and a branded card per saved product into the Instagram content folder from Settings, then
+  add a READY entry to `manifest.json`, so `Prepare next Instagram post` has real media and a
+  caption to hand over for manual upload. An existing caption, card or hold is never
+  overwritten, and a manifest this app does not recognise is refused instead of replaced.
+- `Create YouTube pack <product-id>` writes `pack.md` and `metadata.json` under
+  `workspace/youtube_packs/`: three title options, a description, tags, thumbnail text and
+  script beats, all inside YouTube's field limits. Nothing is uploaded or scheduled and no
+  channel data is read.
+- `Rewrite Instagram posts` and `Rewrite YouTube pack <id>` (also `rewrite=model` on either
+  tool) add an optional pass through the local model selected in Settings, with the permanent
+  policy attached and an instruction to keep every stated fact, the checkout link, the hashtags
+  and the planned chapters. The rewrite is trimmed to the 2,200-character caption or
+  5,000-character description limit, and the checkout link and hashtags are restored if the
+  model drops them.
+- The template is still written when no model is selected, Ollama is unreachable, the call
+  times out or the answer is empty or truncated: the result reports the fallback and its reason
+  instead of failing the draft, and a rewritten caption keeps its previous text in
+  `caption.previous.txt`.
+- Both generators build only from the saved product record, so they invent no benefits and
+  claim no page counts or results the store has not checked.
+- The build constant, this changelog, the README, START-HERE and the integrity manifest
+  report 3.3.11.
+
 ## [3.3.10] - 2026-11-27
 
 - `open netflix`, `open youtube`, `open gmail` and the other names in `SITE_ALIASES`

@@ -1,10 +1,10 @@
-# Desktop update (3.3.10)
+# Desktop update (3.3.11)
 
-See [Windows and Mac launch instructions and live acceptance checks](docs/desktop-recovery.md). This update makes named sites open in the default browser: `open netflix`, `open youtube` and `open gmail` no longer stop at desktop-app registration. The site list is explicit in `pcs_agent/tools.py`, an unlisted name still goes to Settings > Apps, and an app registered under the same name still launches. Real model generation on your computer still requires live verification.
+See [Windows and Mac launch instructions and live acceptance checks](docs/desktop-recovery.md). This update adds local content generators: `Generate Instagram posts` fills the Instagram content folder from Settings with a caption and card per saved product, and `Create YouTube pack <id>` writes title options, a description, tags, thumbnail text and script beats into the workspace. Both work from the saved product records, need no account or key, and upload nothing. `Rewrite Instagram posts` and `Rewrite YouTube pack <id>` pass the same drafts through your selected local Ollama model for a human voice; the template is used whenever no model is selected, the server is down or the answer is unusable, and the caption and description limits are enforced either way. Real model generation on your computer still requires live verification.
 
 ## Build version
 
-The build identifies itself with `pcs_agent.__version__`. The console title, the task log, `apply_update.py` and Check-Strident (`diagnose_install.py`) read that constant rather than this page. [CHANGELOG.md](CHANGELOG.md) records every release, the current release is tagged `v3.3.10` in Git, and Check-Strident fails when the installed constant and the newest changelog entry disagree.
+The build identifies itself with `pcs_agent.__version__`. The console title, the task log, `apply_update.py` and Check-Strident (`diagnose_install.py`) read that constant rather than this page. [CHANGELOG.md](CHANGELOG.md) records every release, the current release is tagged `v3.3.11` in Git, and Check-Strident fails when the installed constant and the newest changelog entry disagree.
 
 ## Tag a release
 
@@ -19,7 +19,25 @@ Run `-DryRun` first: it resolves the same commit and reports it without creating
 
 It also checks the release signature first: a commit that carries `release_key.json` must carry a matching `SHA256SUMS.sig`, and the tag message records which key verified it, or that the commit is unsigned. Pass `-VerifySignature` to run only that check and exit 0 or 1 without creating or pushing anything; `tests\tag_signature_smoke.ps1` walks a scratch repository through unsigned, missing, stale and matching signatures so the refusal can be seen.
 
-No argument is needed, even when the branch tip is a later documentation commit: it reads the version from `pcs_agent/__init__.py`, then tags the commit that already carries tag `v3.3.10` or, when the tag is missing here, the commit that set `__version__ = "3.3.10"`. It refuses to tag a commit whose build version differs, creates the annotated tag only when it is missing, pushes just `refs/tags/v3.3.10`, and confirms with `git ls-remote` that the remote reports the tag on that commit. Re-running it is safe: an existing tag is accepted only when it points at that commit, and a tag already published there is not pushed again. Pass `-Commit <sha>` (and `-Version` if the build file does not carry it yet) to tag a specific commit instead. It creates no GitHub release page and moves no branch.
+No argument is needed, even when the branch tip is a later documentation commit: it reads the version from `pcs_agent/__init__.py`, then tags the commit that already carries tag `v3.3.11` or, when the tag is missing here, the commit that set `__version__ = "3.3.11"`. It refuses to tag a commit whose build version differs, creates the annotated tag only when it is missing, pushes just `refs/tags/v3.3.11`, and confirms with `git ls-remote` that the remote reports the tag on that commit. Re-running it is safe: an existing tag is accepted only when it points at that commit, and a tag already published there is not pushed again. Pass `-Commit <sha>` (and `-Version` if the build file does not carry it yet) to tag a specific commit instead. It creates no GitHub release page and moves no branch.
+
+## 3.3.11 changes
+
+`Generate Instagram posts` writes a caption and a branded card for every saved product into the
+Instagram content folder from Settings and adds a READY entry to `manifest.json`, so
+`Prepare next Instagram post` returns real files to upload; `Create Instagram posts for
+<product-id>` does one product. An existing caption, card or hold is kept. `Create YouTube pack
+<product-id>` writes three title options, a description, tags, thumbnail text and script beats to
+`workspace/youtube_packs/<id>-<hex>/`, inside YouTube's field limits. Both use only the saved
+product record, invent no benefits, need no account and upload nothing.
+
+`Rewrite Instagram posts` (or `Rewrite Instagram posts for <product-id>`) and
+`Rewrite YouTube pack <id>` add the optional model pass: the draft goes to the model selected
+in Settings with the permanent policy and an instruction to keep every stated fact and the
+checkout link, and the result is fitted to the 2,200-character caption or 5,000-character
+description limit. With no model selected, Ollama closed, a timeout or a truncated answer, the
+template is written instead, the result names the fallback and the reason, and the draft is
+still queued. A rewritten caption keeps the previous text as `caption.previous.txt`.
 
 ## 3.3.10 changes
 
@@ -87,18 +105,19 @@ Keep the project folder in place after creating the shortcut. Run `Create-Deskto
 - Read a public website, audit page metadata, check a bounded set of same-site links and save reports.
 - Register local product files, check PDF page counts, write listing drafts and export reviewed listings.
 - Read connected Gumroad products and review a description change before submitting it through the Store page.
-- Read a local Instagram content queue and prepare files for manual upload.
+- Write a caption and branded card per saved product into the local Instagram content queue, then prepare the next post's files for manual upload. An edited caption or an existing hold is kept, and an optional `Rewrite Instagram posts` pass puts the caption through the selected local model first.
+- Write a YouTube content pack for a product: title options, description, tags, thumbnail text and script beats, ready for a recording you upload yourself.
 - Save agent teams (1–6 bots with roles, optional models and instructions) on the Agent teams page and run them with `/bots <team-id> :: <task>`; bots run in order as text-only calls.
 - Save confirmed memory, inspect task evidence and cancel active work.
 - Open registered Windows applications and hand off URLs to your browser.
 - Monitor a separately installed CurbSentry service through an optional read-only adapter.
 - Write small Python projects, save each revision, run isolated tests and attempt bounded repairs from test evidence. See [Coding setup](docs/coding.md).
 
-Try `Help`, `Open Notepad`, `Read my website`, `Check my website`, `List files`, `Show my products` or `System health`. These direct commands do not need model inference. Writing and more complex requests use your selected local model.
+Try `Help`, `Open Notepad`, `Read my website`, `Check my website`, `List files`, `Show my products`, `Generate Instagram posts`, `Create YouTube pack <id>` or `System health`. These direct commands do not need model inference. Writing and more complex requests use your selected local model.
 
 Long requests to inspect a website for several security, privacy, SEO or compliance items now use a bounded check route with no Ollama request. The original request, public-page evidence, registered local product checks and remaining work are saved under `workspace/website_reports/compliance-*/`. A blocked website does not prevent the product checks. Up to ten local files are attempted, with 20 MB per-file and 60 MB batch limits; deferred product IDs are listed for separate checks. The task remains `needs_attention` because source implementation, hosting changes, legal review and store approval are separate work. See [compliance check scope](docs/compliance-checks.md).
 
-The website address is configured in Settings. Page reports and listing exports are saved locally. The local authenticated preview is available on demand; its routes, inputs and session rules are documented in [API_REFERENCE.md](API_REFERENCE.md). This desktop application has no hosting upload adapter, public hosted agent endpoint, live Ring camera connection or background microphone capture. It does not publish website changes automatically. **Keep in tray** keeps it available while Windows is running and awake.
+The website address is configured in Settings. Page reports and listing exports are saved locally. The local authenticated preview is available on demand; its routes, inputs and session rules are documented in [API_REFERENCE.md](API_REFERENCE.md). This desktop application has no hosting, Instagram or YouTube upload adapter, no public hosted agent endpoint, no live Ring camera connection and no background microphone capture. It does not publish website changes automatically. **Keep in tray** keeps it available while Windows is running and awake.
 
 ## Personal data and backup
 
@@ -124,7 +143,7 @@ Run `Verify-Idle.cmd` for a thirty-second console CPU sample. It uses temporary 
 
 Run `Verify-Manifest.cmd` after changing any shipped file: it compares `SHA256SUMS.txt` with the tracked tree and lists a file that is missing, extra, altered or still untracked. `Verify-Manifest.cmd --write` regenerates the manifest in the committed order once the new files are added to git, so a documentation edit cannot ship a package that fails its own checksum check.
 
-[Verification](docs/verification.md) records the checks run for 3.3.10 and their limits; records from earlier builds are kept, clearly dated, in [verification history](docs/history/verification.md). Windows shortcuts, tray behavior, actual model speed and live account operations still require checks on the Windows computer.
+[Verification](docs/verification.md) records the checks run for 3.3.11 and their limits; records from earlier builds are kept, clearly dated, in [verification history](docs/history/verification.md). Windows shortcuts, tray behavior, actual model speed and live account operations still require checks on the Windows computer.
 
 ## Source and licenses
 
@@ -134,7 +153,7 @@ Application source is covered by [LICENSE.md](LICENSE.md). Dependencies have the
 
 ## Update the existing installation
 
-Extract the package separately, close Strident including its tray instance, run Apply-Strident-Update.cmd and select the existing folder containing main.py and .venv. The updater backs up source, verifies the installed copy and rolls source back on failure, reinstalling the dependency versions the installation had before the update. Files the new package no longer ships are removed and kept in the backup; settings and databases are never touched. Launch the selected folder and confirm the build and source folder in the task log header, for example `Strident.AI 3.3.10 | Source folder: ...`. The desktop shortcut points at the folder whose installer created it.
+Extract the package separately, close Strident including its tray instance, run Apply-Strident-Update.cmd and select the existing folder containing main.py and .venv. The updater backs up source, verifies the installed copy and rolls source back on failure, reinstalling the dependency versions the installation had before the update. Files the new package no longer ships are removed and kept in the backup; settings and databases are never touched. Launch the selected folder and confirm the build and source folder in the task log header, for example `Strident.AI 3.3.11 | Source folder: ...`. The desktop shortcut points at the folder whose installer created it.
 
 ## Release signing
 
