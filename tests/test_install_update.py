@@ -1,11 +1,16 @@
+from contextlib import redirect_stdout
 import hashlib
+import io
 import json
 from pathlib import Path
+import subprocess
+import sys
 import tempfile
 import unittest
 from unittest.mock import patch, Mock
 
-from apply_update import install, manifest_files, source_path_allowed, validate_target
+from apply_update import (install, installed_versions, manifest_files, restore_dependencies,
+                          source_path_allowed, validate_target)
 from diagnose_install import installation_report, collect_model_evidence
 from pcs_agent.config import validate
 
@@ -69,6 +74,48 @@ class InstallationTests(unittest.TestCase):
         self.assertEqual((backup/'REPAIR-3.3.3.md').read_text(), 'old repair notes')
         index = json.loads((backup/'restore-index.json').read_text())
         self.assertEqual(sorted(index['removed_files']), ['REPAIR-3.3.3.md', 'docs/history/verification.md'])
+
+    def test_failed_verification_puts_the_previous_dependency_versions_back(self):
+        (self.target/'requirements.txt').write_text('# pins\nPyQt6==6.10.2\npsutil==7.2.2\n')
+        with patch('apply_update.installed_versions', return_value={'PyQt6': '6.9.0', 'psutil': '7.2.2'}), \
+             patch('apply_update.restore_dependencies', return_value=True) as restore:
+            with self.assertRaises(RuntimeError):
+                install(self.source, self.target, manifest_files(self.source), Mock(side_effect=RuntimeError('failed check')))
+        restore.assert_called_once_with((self.target/'.venv/Scripts/python.exe') if sys.platform == 'win32'
+                                        else (self.target/'.venv/bin/python'),
+                                        {'PyQt6': '6.9.0', 'psutil': '7.2.2'})
+        self.assertEqual((self.target/'main.py').read_text(), 'old main.py')
+
+    def test_update_records_the_previous_dependency_versions_without_reinstalling_on_success(self):
+        (self.target/'requirements.txt').write_text('psutil==7.2.2\n')
+        with patch('apply_update.installed_versions', return_value={'psutil': '7.2.2'}), \
+             patch('apply_update.restore_dependencies') as restore:
+            backup = install(self.source, self.target, manifest_files(self.source), Mock())
+        restore.assert_not_called()
+        index = json.loads((backup/'restore-index.json').read_text())
+        self.assertEqual(index['dependencies_before'], {'psutil': '7.2.2'})
+
+    def test_rollback_names_the_recovery_command_when_dependencies_cannot_be_put_back(self):
+        (self.target/'requirements.txt').write_text('psutil==7.2.2\n')
+        output = io.StringIO()
+        with patch('apply_update.installed_versions', return_value={'psutil': '7.2.2'}), \
+             patch('apply_update.restore_dependencies', return_value=False), \
+             redirect_stdout(output):
+            with self.assertRaises(RuntimeError):
+                install(self.source, self.target, manifest_files(self.source), Mock(side_effect=RuntimeError('failed check')))
+        self.assertIn('Recover-Strident.cmd', output.getvalue())
+
+    def test_dependency_helpers_read_and_confirm_versions_in_a_clean_environment(self):
+        found = installed_versions(sys.executable, ['pip', 'strident-not-installed'])
+        self.assertTrue(found['pip'])
+        self.assertIsNone(found['strident-not-installed'])
+        environment = self.root/'cleanenv'
+        subprocess.run([sys.executable, '-m', 'venv', str(environment)], check=True,
+                       capture_output=True, timeout=120)
+        python = environment/('Scripts/python.exe' if sys.platform == 'win32' else 'bin/python')
+        installed = installed_versions(python, ['pip'])
+        self.assertTrue(restore_dependencies(python, installed))
+        self.assertFalse(restore_dependencies(python, {'pip': '0.0.0-not-a-release'}))
 
     def test_failed_verification_restores_files_the_update_removed(self):
         (self.target/'REPAIR-3.3.3.md').write_text('old repair notes')

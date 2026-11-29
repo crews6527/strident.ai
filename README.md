@@ -58,7 +58,7 @@ Read docs/service-readiness.md for this release. Start the isolated environment 
 
 This update repairs the original desktop agent's task supervision and adds a browser console, durable task traces with explicit retry/export, and private phone access through Tailscale. Existing Store, Memory, Website, coding and CurbSentry adapter pages remain available.
 
-Start with [START-HERE.txt](START-HERE.txt). To update an existing Windows installation, extract the package separately, close the installed app, then run `Apply-Strident-Update.cmd`. To install a new copy, run `Install-Strident.cmd`. The update backs up source and rolls source back if verification fails. It also removes source files the new package no longer ships, keeping a copy of them in the backup, and touches no file that neither package lists. It does not replace your personal configuration or database.
+Start with [START-HERE.txt](START-HERE.txt). To update an existing Windows installation, extract the package separately, close the installed app, then run `Apply-Strident-Update.cmd`. To install a new copy, run `Install-Strident.cmd`. The update backs up source and rolls source back if verification fails, reinstalling the dependency versions the installation had before the update so the old code still starts. It also removes source files the new package no longer ships, keeping a copy of them in the backup, and touches no file that neither package lists. It does not replace your personal configuration or database.
 
 The former whole-task timeout is now a **worker inactivity deadline** (`task_timeout`, default 300 seconds). Actual model frames, tool results and worker stage transitions renew it. Parent-generated waiting notices do not. Before the first frame arrives the model is given `model_timeout` (default 240 seconds, bounded to 600) so a cold model load or a reasoning model that emits thinking first is not reported as a fault; after frames arrive, a gap longer than a quarter of that budget, capped at 90 seconds, stops the wait and reports the socket error. A separate configurable 900-second overall ceiling (`max_task_seconds`) bounds a task even while it is making progress. Existing saved values from the former shipped defaults migrate once, including the 120-second first response and 180-second worker waits 3.3.4 installations kept; other chosen values are kept. Settings labels expose these controls.
 
@@ -132,7 +132,40 @@ Application source is covered by [LICENSE.md](LICENSE.md). Dependencies have the
 
 ## Update the existing installation
 
-Extract the package separately, close Strident including its tray instance, run Apply-Strident-Update.cmd and select the existing folder containing main.py and .venv. The updater backs up source, verifies the installed copy and rolls source back on failure. Settings and databases are excluded; installed pip dependencies are not rolled back. Launch the selected folder and confirm the build and source folder in the task log header, for example `Strident.AI 3.3.10 | Source folder: ...`. The desktop shortcut points at the folder whose installer created it.
+Extract the package separately, close Strident including its tray instance, run Apply-Strident-Update.cmd and select the existing folder containing main.py and .venv. The updater backs up source, verifies the installed copy and rolls source back on failure, reinstalling the dependency versions the installation had before the update. Files the new package no longer ships are removed and kept in the backup; settings and databases are never touched. Launch the selected folder and confirm the build and source folder in the task log header, for example `Strident.AI 3.3.10 | Source folder: ...`. The desktop shortcut points at the folder whose installer created it.
+
+## Release signing
+
+`SHA256SUMS.txt` carries a detached signature in `SHA256SUMS.sig` (RSA PKCS#1 v1.5, SHA-256), so a package cannot present a different manifest without a matching signature from the release key. The public key ships as `release_key.json`; the private key never leaves the release PC.
+
+Signing a release, on the owner's PC:
+
+```powershell
+.\Verify-Manifest.cmd --write
+.\Sign-Release.ps1
+```
+
+```powershell
+.\Sign-Release.ps1 -Verify
+```
+
+The first time only, `-CreateKey` creates the private key (`release-key.private.xml`, which git ignores), writes `release_key.json`, and prints the key block below to paste here; run `Verify-Manifest.cmd --write` afterwards, because `release_key.json` is a shipped file.
+
+**Published release key**
+
+```
+none yet. Paste the release_key.json line printed by ".\Sign-Release.ps1 -CreateKey" here.
+Until a key is published, releases are accepted unsigned, as they are today.
+```
+
+The update checks `SHA256SUMS.sig` with the `release_key.json` installed by the previous release. Once an installation has that key, its own `apply_update.py` - the copy the launch guard hashes - performs the check and the copy, so a patched updater inside a replaced package cannot skip it. An unsigned package, a package signed by another key, and a key under 2048 bits are all refused before any file is copied.
+
+What that does and does not protect:
+
+- It protects the update path: a tampered package is refused by installed code, but only as far as the installed key goes.
+- It does not protect the first signed installation, which still trusts the key inside that same package, nor an installation whose `release_key.json` was replaced. Running any script from a download is running code from that download.
+
+A new key is not accepted automatically: to rotate, replace `release_key.json` in each installation once, deliberately.
 
 Check-Strident.cmd saves Downloads/Strident_Diagnostics.json with actual build/route evidence and a bounded text-only test of the exact selected model. Use --offline for no model calls or --command-file path.txt to inspect a supplied task route. The task text/history and keys are omitted from the diagnostic.
 

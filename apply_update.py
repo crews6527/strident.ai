@@ -1,9 +1,12 @@
 """Update a chosen local installation with backups and failure rollback."""
 from __future__ import annotations
 import argparse
+import base64
 from datetime import datetime
 import hashlib
+import hmac
 import json
+import os
 from pathlib import Path
 import shutil
 import subprocess
@@ -13,8 +16,17 @@ import uuid
 from pcs_agent import __version__
 
 SOURCE = Path(__file__).resolve().parent
+MANIFEST = 'SHA256SUMS.txt'
+SIGNATURE = 'SHA256SUMS.sig'
+RELEASE_KEY = 'release_key.json'
+# The signature covers the manifest and the manifest cannot cover its own signature.
+UNHASHED = {MANIFEST, SIGNATURE}
+MIN_MODULUS_BITS = 2048
+_DIGEST_INFO_SHA256 = bytes.fromhex('3031300d060960864801650304020105000420')
 SHIPPED_TOP_LEVEL_DIRS = {'pcs_agent', 'assets', 'diagnostics', 'docs', 'licenses', 'tests', 'web'}
 SHIPPED_TOP_LEVEL_SUFFIXES = {'.py', '.cmd', '.ps1', '.command', '.md', '.txt'}
+# Named exceptions: a root .json or .sig in general could carry private state.
+SHIPPED_TOP_LEVEL_NAMES = {RELEASE_KEY, SIGNATURE}
 PREVIEW_ASSETS = {'web/index.html', 'web/app.js', 'web/style.css'}
 
 
@@ -23,13 +35,78 @@ def source_path_allowed(relative):
     path = Path(relative)
     if not relative or path.is_absolute() or '..' in path.parts or '\\' in relative or ':' in relative:
         return False
-    if relative == '.gitignore':
+    if relative == '.gitignore' or relative in SHIPPED_TOP_LEVEL_NAMES:
         return True
     if len(path.parts) > 1:
         if path.parts[0] not in SHIPPED_TOP_LEVEL_DIRS:
             return False
         return path.parts[0] != 'web' or relative in PREVIEW_ASSETS
     return path.suffix in SHIPPED_TOP_LEVEL_SUFFIXES and not path.name.startswith('.')
+
+
+def shipped_file(relative):
+    """Tracked repository path that belongs in SHA256SUMS.txt."""
+    return relative not in UNHASHED and source_path_allowed(relative)
+
+
+def release_key(root):
+    """Public release key shipped in this folder, or None while signing is not expected yet."""
+    path = Path(root) / RELEASE_KEY
+    if not path.is_file():
+        return None
+    try:
+        key = json.loads(path.read_text(encoding='utf-8'))
+        modulus, exponent = int(str(key['n']), 16), int(str(key['e']))
+    except (OSError, ValueError, KeyError, TypeError) as exc:
+        raise ValueError(RELEASE_KEY + ' is not a usable public key: ' + str(exc)) from None
+    if key.get('algorithm') != 'rsa-sha256' or exponent < 3 or exponent % 2 == 0 or exponent >= modulus:
+        raise ValueError(RELEASE_KEY + ' is not an rsa-sha256 public key.')
+    if modulus.bit_length() < MIN_MODULUS_BITS:
+        raise ValueError(RELEASE_KEY + ' uses a %d-bit modulus; a release key must be at least %d bits, '
+                         'or a forged signature is cheap to compute.' % (modulus.bit_length(), MIN_MODULUS_BITS))
+    return {'algorithm': 'rsa-sha256', 'key_id': str(key.get('key_id', '')),
+            'n': modulus, 'e': exponent}
+
+
+def signature_ok(manifest, signature, key):
+    """Whether signature is this key's RSA PKCS#1 v1.5 SHA-256 signature over manifest."""
+    if signature.get('algorithm') != key['algorithm'] or signature.get('key_id') != key['key_id']:
+        return False
+    try:
+        raw = base64.b64decode(str(signature['signature']), validate=True)
+    except (KeyError, TypeError, ValueError):
+        return False
+    size = (key['n'].bit_length() + 7) // 8
+    if len(raw) != size:
+        return False
+    block = pow(int.from_bytes(raw, 'big'), key['e'], key['n']).to_bytes(size, 'big')
+    padding = b'\x00\x01' + b'\xff' * (size - 3 - len(_DIGEST_INFO_SHA256) - 32) + b'\x00'
+    return hmac.compare_digest(block, padding + _DIGEST_INFO_SHA256 + hashlib.sha256(manifest).digest())
+
+
+def check_signature(source, key=None):
+    """Refuse a package that is unsigned while a release key is expected.
+
+    The key installed with the previous release is the anchor when there is one, so a
+    replaced download cannot swap in its own key; the key shipped in the package is used
+    only before the first signed installation. Returns the key id that signed it.
+    """
+    source = Path(source)
+    key = release_key(source) if key is None else key
+    if key is None:
+        return None
+    path = source / SIGNATURE
+    if not path.is_file():
+        raise ValueError('This package is not signed: ' + SIGNATURE + ' is missing and ' + RELEASE_KEY
+                         + ' in this folder says releases are signed. Get the release again.')
+    try:
+        signature = json.loads(path.read_text(encoding='utf-8'))
+    except (OSError, ValueError) as exc:
+        raise ValueError(SIGNATURE + ' is not readable: ' + str(exc)) from None
+    if not isinstance(signature, dict) or not signature_ok((source / MANIFEST).read_bytes(), signature, key):
+        raise ValueError('The signature does not match ' + MANIFEST + ', so this download was altered. '
+                         'Do not install it; get the release again.')
+    return key['key_id']
 
 
 def manifest_files(source):
@@ -49,7 +126,10 @@ def manifest_files(source):
         files[relative] = digest
     if not {'main.py', 'pcs_agent/runtime.py', 'pcs_agent/compliance.py', 'requirements.txt', 'verify_app.py'}.issubset(files):
         raise ValueError('The package is incomplete.')
-    files['SHA256SUMS.txt'] = hashlib.sha256(manifest.read_bytes()).hexdigest()
+    check_signature(source)
+    files[MANIFEST] = hashlib.sha256(manifest.read_bytes()).hexdigest()
+    if (source / SIGNATURE).is_file():
+        files[SIGNATURE] = hashlib.sha256((source / SIGNATURE).read_bytes()).hexdigest()
     return files
 
 
@@ -69,6 +149,23 @@ def installed_files(target):
             raise ValueError('The installed SHA256SUMS.txt has an unusable path: ' + repr(relative))
         names.append(relative)
     return names
+
+
+def requirement_pins(target):
+    """Exact dependency pins the installation expects, read from its own requirements.txt."""
+    try:
+        text = (target / 'requirements.txt').read_text(encoding='utf-8')
+    except OSError:
+        return {}
+    pins = {}
+    for line in text.splitlines():
+        line = line.strip()
+        if not line or line.startswith('#'):
+            continue
+        name, separator, version = line.partition('==')
+        if separator and name and version:
+            pins[name] = version
+    return pins
 
 
 def interpreter(target):
@@ -104,6 +201,70 @@ for p in psutil.process_iter():
     subprocess.run([str(interpreter(target)), '-c', code, str(target)], check=True, timeout=15)
 
 
+def installed_updater(target):
+    """The updater script the guard verifies in an installation, or None."""
+    path = Path(target) / 'apply_update.py'
+    return path if path.is_file() else None
+
+
+def trusted_environment():
+    """Environment for the installed updater: no Python or Qt overrides from this shell."""
+    return {name: value for name, value in os.environ.items()
+            if not name.upper().startswith(('PYTHON', 'QT_'))}
+
+
+def delegate_update(target, source, runner=subprocess.run):
+    """Apply the update with the installed copy, whose code the guard verified at launch.
+
+    The download's own scripts cannot be the integrity decision: a replaced package can
+    contain code that skips the check or trusts a key it brought along. The installed copy
+    ships inside the tree the guard hashes, so it is the anchor.
+    """
+    target = Path(target).resolve()
+    updater = installed_updater(target)
+    if updater is None:
+        raise ValueError('This installation has a release key but no apply_update.py, so it cannot '
+                         'verify the download itself. Run Recover-Strident.cmd in that folder first.')
+    if '--source' not in updater.read_text(encoding='utf-8', errors='replace'):
+        raise ValueError('The updater installed here predates package signature checks and cannot '
+                         'verify this download. Recover this installation with Recover-Strident.cmd first.')
+    python = interpreter(target)
+    if not Path(python).is_file():
+        raise ValueError('This installation has no virtual environment. Run Recover-Strident.cmd in that folder first.')
+    result = runner([str(python), str(updater), '--target', str(target), '--source', str(Path(source).resolve())],
+                    cwd=str(target), env=trusted_environment())
+    return result.returncode
+
+
+def installed_versions(python, names):
+    """Versions of these distributions installed for the given interpreter, None when absent."""
+    code = ('import importlib.metadata as metadata, json, sys\n'
+            'found = {}\n'
+            'for name in json.loads(sys.argv[1]):\n'
+            '    try: found[name] = metadata.version(name)\n'
+            '    except metadata.PackageNotFoundError: found[name] = None\n'
+            'print(json.dumps(found))\n')
+    result = subprocess.run([str(python), '-c', code, json.dumps(sorted(names))],
+                            capture_output=True, text=True, timeout=60)
+    if result.returncode != 0:
+        raise RuntimeError('Could not read the installed dependency versions: '
+                           + (result.stderr.strip() or result.stdout.strip()))
+    return json.loads(result.stdout)
+
+
+def restore_dependencies(python, versions):
+    """Reinstall the recorded versions. True when the interpreter reports them again."""
+    wanted = {name: version for name, version in versions.items() if version}
+    if not wanted:
+        return True
+    pins = [name + '==' + version for name, version in sorted(wanted.items())]
+    result = subprocess.run([str(python), '-m', 'pip', 'install', '--disable-pip-version-check', *pins],
+                            capture_output=True, text=True, timeout=600)
+    if result.returncode != 0:
+        return False
+    return installed_versions(python, wanted) == wanted
+
+
 def verify(target):
     python = str(interpreter(target))
     subprocess.run([python, '-c', 'import sys; assert sys.version_info[:2] == (3,12), "Python 3.12 is required"'], cwd=target, check=True, timeout=10)
@@ -116,10 +277,20 @@ def verify(target):
 def install(source, target, files, verifier=verify):
     if not (target / 'backups').resolve().is_relative_to(target.resolve()):
         raise ValueError('Backup folder resolves outside the installation.')
+    # The key installed by the previous release decides, so a replaced download is refused
+    # even when it brings a key and a signature of its own.
+    check_signature(source, release_key(target))
     backup = target / 'backups' / ('strident-' + __version__ + '-' + datetime.now().strftime('%Y%m%d_%H%M%S') + '-' + uuid.uuid4().hex[:6])
     backup.mkdir(parents=True)
     if not backup.resolve().is_relative_to(target.resolve()):
         raise ValueError('Backup folder resolves outside the installation.')
+    pins = requirement_pins(target)
+    before = None
+    if pins:
+        try:
+            before = installed_versions(interpreter(target), pins)
+        except Exception as exc:
+            print('Could not record the installed dependency versions: ' + str(exc), flush=True)
     original, removed = [], []
     for relative in files:
         path = target / relative
@@ -140,7 +311,7 @@ def install(source, target, files, verifier=verify):
         saved.parent.mkdir(parents=True, exist_ok=True)
         shutil.copy2(path, saved)
         removed.append(relative)
-    (backup / 'restore-index.json').write_text(json.dumps({'original_files': original, 'new_files': [p for p in files if p not in original], 'removed_files': removed}, indent=2), encoding='utf-8')
+    (backup / 'restore-index.json').write_text(json.dumps({'original_files': original, 'new_files': [p for p in files if p not in original], 'removed_files': removed, 'dependencies_before': before}, indent=2), encoding='utf-8')
     changed = []
     try:
         for relative in files:
@@ -165,7 +336,17 @@ def install(source, target, files, verifier=verify):
             path.parent.mkdir(parents=True, exist_ok=True)
             shutil.copy2(backup / relative, path)
         print('Source changes rolled back. Backup: ' + str(backup), flush=True)
-        print('Dependencies installed by pip remain installed; personal settings/database were not part of this update.', flush=True)
+        if before:
+            try:
+                restored = restore_dependencies(interpreter(target), before)
+            except Exception:
+                restored = False
+            if restored:
+                print('Dependencies restored to the versions this installation had before the update.', flush=True)
+            else:
+                print('The previous dependency versions could not be reinstalled. Personal settings/database were not part of this update; run Recover-Strident.cmd in this folder before launching.', flush=True)
+        else:
+            print('Personal settings/database were not part of this update.', flush=True)
         raise
     return backup
 
@@ -173,13 +354,20 @@ def install(source, target, files, verifier=verify):
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument('--target', type=Path)
+    parser.add_argument('--source', type=Path)
     args = parser.parse_args()
+    source = (args.source or SOURCE).resolve()
     try:
-        files = manifest_files(SOURCE)
-        target = validate_target(args.target or Path(input('Paste the EXISTING Strident folder containing main.py and .venv: ').strip().strip('"')), files)
+        files = manifest_files(source)
+        target = validate_target(args.target or Path(input('Paste the EXISTING Strident folder containing main.py and .venv: ').strip().strip('"')), files, source)
         print('Updating this installation: ' + str(target), flush=True)
+        if release_key(target) is not None:
+            updater = installed_updater(target)
+            if updater is None or Path(__file__).resolve() != updater.resolve():
+                print('This installation has a release key, so its own updater verifies the download and applies it.', flush=True)
+                return delegate_update(target, source)
         check_not_running(target)
-        backup = install(SOURCE, target, files)
+        backup = install(source, target, files)
         print('Source, installed tests and offline routing checks passed. Backup: ' + str(backup), flush=True)
         print('Launch this folder: ' + str(target / 'Launch-Strident.cmd'), flush=True)
         print('Confirm Strident.AI ' + __version__ + ' in the title. Enter Check compliance. The logs must say Route: compliance checks.', flush=True)

@@ -19,9 +19,16 @@ this release.
 - New shipped documentation: SETUP.md, CONFIG.md, API_REFERENCE.md.
 - `verify_manifest.py` / `Verify-Manifest.cmd` verify or regenerate `SHA256SUMS.txt`. CI runs the
   full unit suite on Linux and dry-runs the release-tag script on Windows.
+- `SHA256SUMS.txt` is signed (`SHA256SUMS.sig`, RSA PKCS#1 v1.5 SHA-256) and checked against the
+  `release_key.json` installed by the previous release, by that installation's own
+  `apply_update.py` rather than the download's. It protects the update path only as far as the
+  installed key goes: a tampered package is refused by installed code, while the first signed
+  installation still trusts the key inside the package. Keys under 2048 bits are refused. No
+  production key exists yet, so packages install unsigned today.
 - `Apply-Strident-Update.cmd` now deletes source files the new manifest no longer lists (archived
   or renamed docs) and restores them if verification fails; files outside the package are never
-  touched.
+  touched. A failed update also reinstalls the dependency versions recorded before it applied the
+  new pins, so rolled-back source is never left on the new pins.
 - Repair reports, dated test and idle results, and the earlier audits moved to `docs/history/`,
   so `docs/` describes this build only. `docs/live-preview.md` lost a stale "historical" line but
   keeps the current phone setup text.
@@ -34,9 +41,12 @@ this release.
 | `tests.test_core` (routing, tools, runtime, inventory) | 37 passed |
 | `tests.test_version` (version format, newest CHANGELOG entry, uniqueness/order, README heading, START-HERE banner) | 5 passed |
 | `tests.test_verify_manifest` (committed order, insertion, removal, checksum/missing/extra, untracked-file reporting, parse rejection) | 6 passed |
-| `tests.test_install_update` (in-place update preserving settings and database, removal of files the new manifest drops, rollback restoring everything, model diagnostic) | 12 passed, with `psutil` installed |
-| Manifest: `verify_manifest.py` | "covers all 142 tracked source files", no missing, extra or mismatched entries |
-| CI manifest job logic, emulated locally | `missing: []`, `extra: []`, 142 files |
+| `tests.test_install_update` (in-place update preserving settings and database, removal of files the new manifest drops, rollback restoring files and dependency versions, model diagnostic) | 16 passed, with `psutil` installed |
+| `tests.test_release_signature` (signed package accepted, manifest changed after signing refused, another key refused, unsigned package refused while a key is installed, weak 512-bit key refused, delegation to the installed updater) | 12 passed, with a 2048-bit test key |
+| Manifest: `verify_manifest.py` | "covers all 144 tracked source files", no missing, extra or mismatched entries |
+| CI manifest job logic, emulated locally | `missing: []`, `extra: []`, 144 files |
+| Signed package installed on a real v3.3.9 tree with a test key | key and signature copied, 11 dropped files pruned, `guard_strident.py --check` passed; a replaced download (its own key and self-signature) and an unsigned package were both refused before anything was copied |
+| Replaced package run through the download's launcher, with the key already installed | launcher handed the update to the installed updater; it refused the self-signed package ("altered") and the installed `pcs_agent/compliance.py` was unchanged; a correctly signed package passed that check and continued |
 | Each of the four release commits, extracted with `git archive` and re-hashed | manifest matches its own tree at every commit (136, 137, 140, 140 files) |
 | Console API: 15 `/api/…` routes and 11 editable settings keys compared with `pcs_agent/server.py` | every route documented, none invented |
 | Console API: ad-hoc probe of a real `ConsoleServer` on an ephemeral port | 31 HTTP checks passed (401 without a session, legacy key before setup, bootstrap gate, cookie flags, CSRF refusal then success, unknown settings key 400, member 403s, delete confirmation 400, bad password 429, unknown route/task 404, empty body 413, foreign `Host` 403, unreachable Ollama 500, export shape) |
@@ -69,6 +79,9 @@ was observed when this page was written, so 5.1 execution is unproven here.
   real model, no cold-load timing and no VRAM behaviour. Use `Test-Ollama.cmd` on your machine.
 - **Phone access**: Tailscale Serve, the private hostname and the console access key are
   configured per computer; nothing here proves that path.
+- **The release key**: no production key exists yet, so every package installs unsigned.
+  Signature checking was exercised with a 2048-bit test key created for the tests, but no
+  release has been signed and `Sign-Release.ps1` has not run (no PowerShell here).
 - **The tag**: `v3.3.10` does not exist yet. It is created and pushed by running
   `Tag-Strident-Release.ps1` in a checkout where you can push.
 

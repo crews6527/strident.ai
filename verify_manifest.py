@@ -46,8 +46,11 @@ def digest(path):
 
 
 def shipped(names):
-    """Tracked or untracked paths that belong in the shipped package, sorted."""
-    return sorted(n for n in names if n and n != MANIFEST and apply_update.source_path_allowed(n))
+    """Tracked or untracked paths that belong in SHA256SUMS.txt, sorted.
+
+    The manifest and its detached signature cannot be part of what they cover.
+    """
+    return sorted(n for n in names if n and apply_update.shipped_file(n))
 
 
 def regenerate(root, tracked, committed):
