@@ -18,13 +18,20 @@ this release.
   START-HERE.txt, and a test now fails when those disagree.
 - New shipped documentation: SETUP.md, CONFIG.md, API_REFERENCE.md.
 - `verify_manifest.py` / `Verify-Manifest.cmd` verify or regenerate `SHA256SUMS.txt`. CI runs the
-  full unit suite on Linux and dry-runs the release-tag script on Windows.
+  full unit suite on Linux, dry-runs the release-tag script and its signature check on Windows,
+  and applies this package over a v3.3.9 installation on Windows.
 - `SHA256SUMS.txt` is signed (`SHA256SUMS.sig`, RSA PKCS#1 v1.5 SHA-256) and checked against the
   `release_key.json` installed by the previous release, by that installation's own
   `apply_update.py` rather than the download's. It protects the update path only as far as the
   installed key goes: a tampered package is refused by installed code, while the first signed
-  installation still trusts the key inside the package. Keys under 2048 bits are refused. No
+  installation still trusts the key inside the package. Keys under 2048 bits are refused. A
+  commit that ships `release_key.json` without a matching `SHA256SUMS.sig` fails `verify_manifest.py`
+  and a dedicated CI step, so it cannot land unsigned. No
   production key exists yet, so packages install unsigned today.
+- `Tag-Strident-Release.ps1` refuses to tag a commit whose `release_key.json` has no matching
+  `SHA256SUMS.sig`, records the signature result in the annotated tag message, and gains
+  `-VerifySignature`; `tests/tag_signature_smoke.ps1` shows the refusal on an unsigned commit in a
+  scratch repository.
 - `Apply-Strident-Update.cmd` now deletes source files the new manifest no longer lists (archived
   or renamed docs) and restores them if verification fails; files outside the package are never
   touched. A failed update also reinstalls the dependency versions recorded before it applied the
@@ -43,8 +50,10 @@ this release.
 | `tests.test_verify_manifest` (committed order, insertion, removal, checksum/missing/extra, untracked-file reporting, parse rejection) | 6 passed |
 | `tests.test_install_update` (in-place update preserving settings and database, removal of files the new manifest drops, rollback restoring files and dependency versions, model diagnostic) | 16 passed, with `psutil` installed |
 | `tests.test_release_signature` (signed package accepted, manifest changed after signing refused, another key refused, unsigned package refused while a key is installed, weak 512-bit key refused, delegation to the installed updater) | 12 passed, with a 2048-bit test key |
-| Manifest: `verify_manifest.py` | "covers all 144 tracked source files", no missing, extra or mismatched entries |
-| CI manifest job logic, emulated locally | `missing: []`, `extra: []`, 144 files |
+| `tests/tag_signature_smoke.ps1` (unsigned commit allowed and recorded, key without a signature refused, signature over other bytes refused, matching signature accepted, dry run reports it) | 5 cases passed under PowerShell 7.4.6 on Linux |
+| `windows-update` CI job (builds a v3.3.9 installation, applies this package with `Apply-Strident-Update.cmd`, checks the dropped files are pruned and `guard_strident.py --check` passes, then fails verification with a changed pin and checks the rollback restores every file and the previous `pyaes` version) | not run yet; the job was added in this release and its first result is the push that carries this page |
+| Manifest: `verify_manifest.py` | "covers all 145 tracked source files", no missing, extra or mismatched entries |
+| CI manifest job logic, emulated locally | `missing: []`, `extra: []`, 145 files |
 | Signed package installed on a real v3.3.9 tree with a test key | key and signature copied, 11 dropped files pruned, `guard_strident.py --check` passed; a replaced download (its own key and self-signature) and an unsigned package were both refused before anything was copied |
 | Replaced package run through the download's launcher, with the key already installed | launcher handed the update to the installed updater; it refused the self-signed package ("altered") and the installed `pcs_agent/compliance.py` was unchanged; a correctly signed package passed that check and continued |
 | Each of the four release commits, extracted with `git archive` and re-hashed | manifest matches its own tree at every commit (136, 137, 140, 140 files) |
@@ -71,8 +80,9 @@ was observed when this page was written, so 5.1 execution is unproven here.
   workflow now runs it on `ubuntu-latest` for every push; that run's result is the evidence, and
   it was not available when this page was written. Installed packages for that job are the six
   pinned requirements plus `libegl1 libopengl0 libxkbcommon0 libgl1 libfontconfig1`.
-- **Windows behaviour**: installation, shortcut, tray, native window, and the release-tag dry
-  run under Windows PowerShell 5.1 (a CI step covers it; its result was not seen here). Run
+- **Windows behaviour**: installation, shortcut, tray, native window, the release-tag dry run
+  under Windows PowerShell 5.1, and the `windows-update` job that applies this package over a
+  v3.3.9 installation (CI steps cover them; no result was seen here). Run
   `Install-Strident.cmd`, `Check-Strident.cmd`, `Verify-Idle.cmd` and the full suite on the target
   PC.
 - **Real model generation**: no Ollama service or GPU in this environment, so no reply from a

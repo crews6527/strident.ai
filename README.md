@@ -17,6 +17,8 @@ The build identifies itself with `pcs_agent.__version__`. The console title, the
 
 Run `-DryRun` first: it resolves the same commit and reports it without creating or pushing a tag, and the Windows CI job runs that same check on every push.
 
+It also checks the release signature first. A commit that carries `release_key.json` must carry a matching `SHA256SUMS.sig`, or the script refuses to tag it, and the annotated tag message records the result: `Release signature: verified with key '...' (rsa-sha256, 2048-bit modulus)` or `Release signature: none (no release_key.json in this commit, so packages install unsigned)`. Pass `-VerifySignature` to run only that check and exit 0 or 1 without creating or pushing anything; `tests\tag_signature_smoke.ps1` walks a scratch repository through unsigned, missing, stale and matching signatures so the refusal can be seen.
+
 No argument is needed, even when the branch tip is a later documentation commit: it reads the version from `pcs_agent/__init__.py`, then tags the commit that already carries tag `v3.3.10` or, when the tag is missing here, the commit that set `__version__ = "3.3.10"`. It refuses to tag a commit whose build version differs, creates the annotated tag only when it is missing, pushes just `refs/tags/v3.3.10`, and confirms with `git ls-remote` that the remote reports the tag on that commit. Re-running it is safe: an existing tag is accepted only when it points at that commit, and a tag already published there is not pushed again. Pass `-Commit <sha>` (and `-Version` if the build file does not carry it yet) to tag a specific commit instead. It creates no GitHub release page and moves no branch.
 
 ## 3.3.10 changes
@@ -166,6 +168,8 @@ What that does and does not protect:
 - It does not protect the first signed installation, which still trusts the key inside that same package, nor an installation whose `release_key.json` was replaced. Running any script from a download is running code from that download.
 
 A new key is not accepted automatically: to rotate, replace `release_key.json` in each installation once, deliberately.
+
+A commit that ships `release_key.json` must also ship a matching `SHA256SUMS.sig`: `verify_manifest.py`, `Verify-Manifest.cmd` and the CI job refuse one that does not, so an unsigned release commit cannot reach `strident.ai` between publishing the key and tagging.
 
 Check-Strident.cmd saves Downloads/Strident_Diagnostics.json with actual build/route evidence and a bounded text-only test of the exact selected model. Use --offline for no model calls or --command-file path.txt to inspect a supplied task route. The task text/history and keys are omitted from the diagnostic.
 

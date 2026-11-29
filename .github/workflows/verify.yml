@@ -43,6 +43,22 @@ jobs:
               sys.exit(1)
           print('SHA256SUMS.txt covers all %d tracked source files.' % len(listed))
           PY
+      - name: Refuse a commit that ships a key without a matching signature
+        run: |
+          python3 - <<'PY'
+          import pathlib
+          import sys
+
+          import verify_manifest
+
+          found = verify_manifest.signature_problems(pathlib.Path('.'))
+          if found:
+              print('This commit ships release_key.json, so SHA256SUMS.txt must carry a matching SHA256SUMS.sig:')
+              for message in found:
+                  print('  ' + message)
+              sys.exit(1)
+          print('Release signature: no key in this commit, or SHA256SUMS.sig verifies.')
+          PY
   verify:
     needs: manifest
     strategy:
@@ -126,6 +142,13 @@ jobs:
             exit 1
           }
           Write-Host 'Windows PowerShell 5.1 resolved the release commit and created no tag.'
+      - name: Smoke-test the release tag signature check
+        if: runner.os == 'Windows'
+        shell: powershell
+        run: |
+          Write-Host ('Windows PowerShell ' + $PSVersionTable.PSVersion)
+          & powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\tests\tag_signature_smoke.ps1
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - name: Exercise Windows environment recovery
         if: runner.os == 'Windows'
         shell: pwsh

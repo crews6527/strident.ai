@@ -17,6 +17,9 @@
       5. pushes just that tag ref to the remote; and
       6. confirms with git ls-remote that the remote reports the tag on that commit.
 
+    A commit carrying release_key.json must also carry a matching SHA256SUMS.sig, or the
+    script refuses to tag it. The signature result is recorded in the annotated tag message.
+
     Re-running is safe. An existing local tag is accepted only when it already points
     at the release commit, and a tag already published at that commit is not pushed
     again. A tag that points somewhere else stops the script instead of being moved.
@@ -39,8 +42,14 @@
     reads no remote refs. Use it to prove the no-argument commit resolution works
     without publishing a release tag.
 
+.PARAMETER VerifySignature
+    Check the release signature of the resolved commit and exit 0 or 1 without creating
+    or pushing a tag. With a release_key.json in that commit the manifest must carry a
+    matching SHA256SUMS.sig; without one the commit is reported as unsigned, which the
+    tag message also records.
+
 .EXAMPLE
-    .\Tag-Strident-Release.ps1
+    .\Tag-Strident-Release.ps1 -VerifySignature
 
 .EXAMPLE
     .\Tag-Strident-Release.ps1 -DryRun
@@ -56,7 +65,8 @@ param(
     [string]$Version = '',
     [string]$Commit = '',
     [string]$Remote = 'origin',
-    [switch]$DryRun
+    [switch]$DryRun,
+    [switch]$VerifySignature
 )
 
 $RepoRoot = $PSScriptRoot
@@ -108,6 +118,90 @@ function Find-ReleaseCommit {
     return $null
 }
 
+function Read-CommitFileBytes {
+    param([string]$Sha, [string]$Path)
+    $info = New-Object System.Diagnostics.ProcessStartInfo
+    $info.FileName = 'git'
+    $info.Arguments = 'cat-file blob ' + $Sha + ':' + $Path
+    $info.UseShellExecute = $false
+    $info.RedirectStandardOutput = $true
+    $info.RedirectStandardError = $true
+    $process = [System.Diagnostics.Process]::Start($info)
+    $buffer = New-Object System.IO.MemoryStream
+    try {
+        $process.StandardOutput.BaseStream.CopyTo($buffer)
+        $process.WaitForExit()
+        if ($process.ExitCode -ne 0) { return $null }
+        return ,($buffer.ToArray())
+    } finally {
+        $buffer.Dispose()
+        $process.Dispose()
+    }
+}
+
+function Test-ReleaseSignature {
+    param([string]$Sha)
+    $manifest = Read-CommitFileBytes $Sha 'SHA256SUMS.txt'
+    if ($null -eq $manifest) { throw "Commit $Sha does not contain SHA256SUMS.txt." }
+    $keyBytes = Read-CommitFileBytes $Sha 'release_key.json'
+    if ($null -eq $keyBytes) {
+        return [pscustomobject]@{ Verified = $false; Message = 'Release signature: none (no release_key.json in this commit, so packages install unsigned).' }
+    }
+
+    $key = [Text.Encoding]::UTF8.GetString($keyBytes) | ConvertFrom-Json
+    if ($key.algorithm -ne 'rsa-sha256') { throw "release_key.json in commit $Sha names '$($key.algorithm)', not rsa-sha256." }
+    $hex = ([string]$key.n).Trim()
+    if ($hex.Length -lt 512 -or ($hex.Length % 2) -ne 0 -or $hex -notmatch '^[0-9a-fA-F]+$') {
+        throw "release_key.json in commit $Sha does not hold a modulus of at least 2048 bits."
+    }
+    $modulus = New-Object byte[] ([int]($hex.Length / 2))
+    for ($i = 0; $i -lt $modulus.Length; $i++) { $modulus[$i] = [Convert]::ToByte($hex.Substring($i * 2, 2), 16) }
+    if ($modulus[0] -eq 0) { throw "release_key.json in commit $Sha has a leading zero byte in its modulus." }
+
+    $signatureBytes = Read-CommitFileBytes $Sha 'SHA256SUMS.sig'
+    if ($null -eq $signatureBytes) {
+        throw "SHA256SUMS.sig is missing from commit $Sha while release_key.json is present. Run Sign-Release.ps1 and commit the signature with the manifest."
+    }
+    $signature = [Text.Encoding]::UTF8.GetString($signatureBytes) | ConvertFrom-Json
+    if ($signature.algorithm -ne 'rsa-sha256' -or $signature.key_id -ne $key.key_id) {
+        throw "SHA256SUMS.sig in commit $Sha belongs to '$($signature.key_id)' ($($signature.algorithm)), not to '$($key.key_id)' (rsa-sha256)."
+    }
+    $raw = [Convert]::FromBase64String([string]$signature.signature)
+    $size = $modulus.Length
+    if ($raw.Length -ne $size) {
+        throw "SHA256SUMS.sig in commit $Sha is $($raw.Length) bytes but the key modulus is $size bytes."
+    }
+
+    Add-Type -AssemblyName System.Numerics
+    $digest = [Security.Cryptography.SHA256]::Create().ComputeHash($manifest)
+    $digestInfo = [byte[]](0x30, 0x31, 0x30, 0x0d, 0x06, 0x09, 0x60, 0x86, 0x48, 0x01, 0x65, 0x03, 0x04, 0x02, 0x01, 0x05, 0x00, 0x04, 0x20)
+    $expected = New-Object byte[] $size
+    $expected[1] = 1
+    $fill = $size - 3 - $digestInfo.Length - $digest.Length
+    for ($i = 0; $i -lt $fill; $i++) { $expected[2 + $i] = 0xff }
+    $offset = 2 + $fill + 1
+    [Array]::Copy($digestInfo, 0, $expected, $offset, $digestInfo.Length)
+    [Array]::Copy($digest, 0, $expected, $offset + $digestInfo.Length, $digest.Length)
+
+    $value = New-Object byte[] ($raw.Length + 1)
+    for ($i = 0; $i -lt $raw.Length; $i++) { $value[$i] = $raw[$raw.Length - 1 - $i] }
+    $mod = New-Object byte[] ($size + 1)
+    for ($i = 0; $i -lt $size; $i++) { $mod[$i] = $modulus[$size - 1 - $i] }
+    $m = [System.Numerics.BigInteger]::ModPow([System.Numerics.BigInteger]::new($value), [System.Numerics.BigInteger]::new([long]$key.e), [System.Numerics.BigInteger]::new($mod))
+    $mBytes = $m.ToByteArray()
+    $block = New-Object byte[] $size
+    for ($i = 0; $i -lt $mBytes.Length -and $i -lt $size; $i++) { $block[$size - 1 - $i] = $mBytes[$i] }
+    for ($i = 0; $i -lt $size; $i++) {
+        if ($block[$i] -ne $expected[$i]) {
+            throw "SHA256SUMS.sig in commit $Sha does not match SHA256SUMS.txt. Regenerate the manifest, sign it with Sign-Release.ps1, and commit both."
+        }
+    }
+    return [pscustomobject]@{
+        Verified = $true
+        Message  = "Release signature: verified with key '$($key.key_id)' (rsa-sha256, $($size * 8)-bit modulus)."
+    }
+}
+
 Push-Location $RepoRoot
 try {
     if (-not (Get-Command git -ErrorAction SilentlyContinue)) { throw 'git is not installed or not on PATH.' }
@@ -156,6 +250,14 @@ try {
         throw "Commit $sha does not report version $Version. Tag the commit whose build version matches, or pass -Version."
     }
 
+    $signature = Test-ReleaseSignature $sha
+    Write-Host $signature.Message
+    if ($VerifySignature) {
+        Write-Host "SIGNATURE OK: commit $sha is ready to tag as $tag." -ForegroundColor Green
+        $global:LASTEXITCODE = 0
+        return
+    }
+
     if ($DryRun) {
         & git rev-parse -q --verify "refs/tags/$tag" 2>$null | Out-Null
         if ($LASTEXITCODE -eq 0) {
@@ -174,7 +276,8 @@ try {
 
     & git rev-parse -q --verify "refs/tags/$tag" 2>$null | Out-Null
     if ($LASTEXITCODE -ne 0) {
-        & git tag -a $tag $sha -m "Strident.AI $Version"
+        $message = "Strident.AI $Version" + [Environment]::NewLine + [Environment]::NewLine + $signature.Message
+        & git tag -a $tag $sha -m $message
         if ($LASTEXITCODE -ne 0) { throw "Could not create tag $tag." }
         Write-Host "Created annotated tag $tag at $sha."
     } else {

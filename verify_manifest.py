@@ -7,11 +7,16 @@ The manifest cannot hash itself, so it is excluded. Existing entries keep their 
 order; a newly tracked file is inserted at its sorted position and a file that is no longer
 tracked is removed and reported. A shipped file that is not tracked yet is an error: it is
 left out of the manifest, so the package would fail its own checksum check.
+
+Once release_key.json is committed the manifest must also carry a SHA256SUMS.sig that
+verifies with that key, so an unsigned release commit cannot pass; --write skips that
+check because it has just rewritten the manifest.
 """
 from __future__ import annotations
 
 import argparse
 import hashlib
+import json
 import subprocess
 import sys
 from pathlib import Path
@@ -123,6 +128,31 @@ def read_manifest(root):
     return parse((Path(root) / MANIFEST).read_text(encoding='utf-8'))
 
 
+def signature_problems(root):
+    """Reasons a repository that ships release_key.json is not correctly signed."""
+    root = Path(root)
+    if not (root/apply_update.RELEASE_KEY).is_file():
+        return []  # nothing is expected until a key is published
+    try:
+        key = apply_update.release_key(root)
+    except ValueError as exc:
+        return [str(exc)]
+    path = root/apply_update.SIGNATURE
+    if not path.is_file():
+        return [apply_update.RELEASE_KEY + ' is committed but ' + apply_update.SIGNATURE
+                + ' is missing; sign the manifest with Sign-Release.ps1 and commit the signature with it']
+    try:
+        signature = json.loads(path.read_text(encoding='utf-8'))
+        manifest = (root/MANIFEST).read_bytes()
+    except (OSError, ValueError) as exc:
+        return [apply_update.SIGNATURE + ' is not usable: ' + str(exc)]
+    if not isinstance(signature, dict) or not apply_update.signature_ok(manifest, signature, key):
+        return [apply_update.SIGNATURE + ' does not verify against ' + apply_update.RELEASE_KEY
+                + '; the manifest changed after it was signed. Regenerate the manifest, sign it again, '
+                'and commit both']
+    return []
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument('--write', action='store_true',
@@ -168,11 +198,18 @@ def main(argv=None):
         return 1
 
     found = problems(root, tracked, untracked, entries)
+    unsigned = [] if args.write else signature_problems(root)
     if found:
         print(MANIFEST + ' does not match the tracked source tree:')
         for message in found:
             print('  ' + message)
         print('Run "Verify-Manifest.cmd --write" to regenerate it.')
+    if unsigned:
+        print('This repository ships ' + apply_update.RELEASE_KEY + ', so ' + MANIFEST
+              + ' must carry a matching ' + apply_update.SIGNATURE + ':')
+        for message in unsigned:
+            print('  ' + message)
+    if found or unsigned:
         return 1
     print(f'{MANIFEST} covers all {len(entries)} tracked source files.')
     return 0

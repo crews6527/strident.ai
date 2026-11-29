@@ -121,6 +121,8 @@ embedded credentials is rejected when settings are loaded or saved (see [CONFIG.
 | `Live-Test.cmd` | Starts the real server with isolated `.live-test` data for account and preview checks. |
 | `Recover-Strident.cmd` | Rebuilds a broken `.venv` in this folder. Refuses while this copy is running. |
 | `Sign-Release.ps1` | Signs `SHA256SUMS.txt` into `SHA256SUMS.sig` with the owner's private key, or verifies it with `-Verify`. `-CreateKey` makes the key once and writes the public `release_key.json`. |
+| `Tag-Strident-Release.ps1` | Creates and pushes the annotated release tag at the commit that reports the version. Refuses a commit whose `release_key.json` has no matching `SHA256SUMS.sig`, records the signature result in the tag message; `-DryRun` and `-VerifySignature` tag nothing. |
+| `tests\tag_signature_smoke.ps1` | Shows the tag script refusing an unsigned or stale manifest. Builds a scratch repository; creates no tag and pushes nothing. |
 | `Apply-Strident-Update.cmd` | Updates an installed copy from a separately extracted package, with backup and rollback. Removes source files the new manifest no longer lists; the backup holds them. A rollback also reinstalls the dependency versions the installation had before the update. |
 
 The automated suite runs from the package folder:

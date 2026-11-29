@@ -12,6 +12,7 @@ import tempfile
 import unittest
 
 import apply_update
+import verify_manifest
 from apply_update import (MANIFEST, RELEASE_KEY, SIGNATURE, check_signature, manifest_files,
                           release_key, shipped_file, signature_ok, source_path_allowed)
 
@@ -199,6 +200,29 @@ class ReleaseSignatureTests(unittest.TestCase):
         (installed/'apply_update.py').write_text('# older updater without the package option\n')
         with self.assertRaisesRegex(ValueError, 'predates'):
             apply_update.delegate_update(installed, self.package, lambda *a, **k: None)
+
+    def test_manifest_tool_allows_an_unsigned_repository_before_a_key_exists(self):
+        self.assertEqual([], verify_manifest.signature_problems(self.package))
+
+    def test_manifest_tool_reports_a_committed_key_without_a_signature(self):
+        self.publish_key()
+        self.assertIn('SHA256SUMS.sig is missing', ' '.join(verify_manifest.signature_problems(self.package)))
+
+    def test_manifest_tool_reports_a_signature_over_other_bytes(self):
+        self.publish_key()
+        self.publish_signature()
+        (self.package/MANIFEST).write_text((self.package/MANIFEST).read_text() + '\n', encoding='ascii')
+        self.assertIn('does not verify', ' '.join(verify_manifest.signature_problems(self.package)))
+
+    def test_manifest_tool_accepts_a_matching_signature(self):
+        self.publish_key()
+        self.publish_signature()
+        self.assertEqual([], verify_manifest.signature_problems(self.package))
+
+    def test_manifest_tool_refuses_a_committed_key_under_2048_bits(self):
+        self.publish_key(modulus=WEAK_MODULUS)
+        self.publish_signature()
+        self.assertIn('2048', ' '.join(verify_manifest.signature_problems(self.package)))
 
     def test_unusable_key_file_is_reported(self):
         (self.package/RELEASE_KEY).write_text('{"algorithm": "rsa-sha256", "key_id": "x"}')
