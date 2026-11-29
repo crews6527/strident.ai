@@ -1,4 +1,4 @@
-Historical documentation from the supplied build. For the October 22 repair and account behavior, read repair-report-2026-10-22.md and service-readiness.md.
+Historical documentation from the supplied build. For the October 22 repair and account behavior, read repair-report-2026-10-22.md and ../service-readiness.md.
 
 # Strident.AI repair report
 

@@ -1,68 +1,83 @@
-Historical documentation from the supplied build. For the October 22 repair and account behavior, read repair-report-2026-10-22.md and service-readiness.md.
+# Verification: 3.3.10
 
-# Cleaned-source verification
+Checks run November 29, 2026 (UTC) on Linux with CPython 3.12. Qt could not load in that
+environment, so no GUI module was executed there; the full suite is covered by CI instead. The
+Windows desktop, a real Ollama generation, the Tailscale phone path and the release tag itself
+were not exercised either; each is listed under [Not verified](#not-verified-here). Records for
+earlier builds are in [verification history](history/verification.md) and are not evidence for
+this release.
 
-Version: 3.2.3. Installation and routing evidence checked October 12, 2026 (America/Chicago).
+## What changed in this release
 
-## Installation and routing evidence checks
+- `open netflix`, `open youtube`, `open gmail` and the other names in `SITE_ALIASES` hand their
+  real URL to the default browser instead of asking for desktop-app registration. Only an exact
+  name in that table is treated as a site, so an ordinary word still routes to app registration,
+  a registered app of the same name still launches, and a model-issued `open_app` for one of
+  those names falls back to the browser.
+- The build reports 3.3.10 in `pcs_agent/__init__.py`, CHANGELOG.md, README.md and
+  START-HERE.txt, and a test now fails when those disagree.
+- New shipped documentation: SETUP.md, CONFIG.md, API_REFERENCE.md.
+- `verify_manifest.py` / `Verify-Manifest.cmd` verify or regenerate `SHA256SUMS.txt`. CI runs the
+  full unit suite on Linux and dry-runs the release-tag script on Windows.
+- Repair reports, dated test and idle results, and the earlier audits moved to `docs/history/`,
+  so `docs/` describes this build only. `docs/live-preview.md` lost a stale "historical" line but
+  keeps the current phone setup text.
 
-- All 174 application tests passed in 25.824 seconds on Linux/Python 3.12/offscreen Qt. New coverage verifies explicit commands, natural phrasing, visible identity/route logs, in-place updates, preserved private files, backup/rollback, package checksums and path/symlink guards.
-- A 10.003-second idle sample recorded zero tasks and zero attempted Ollama requests, with 0.015089 console CPU seconds (0.151% of one core).
-- Previous shortcut creation preserved an older shortcut and could create a numbered new one; the window title omitted the version. This does not prove the owner launched an old copy. Version 3.2.3 makes the build, source folder and route visible.
-- Public HTML in the UI/worker tests is a controlled fixture. Native Windows/PowerShell execution and the actual Ollama model remain unverified. Model selection and timeouts were not changed.
+## Checks run for 3.3.10
 
-## Compliance request repair checks
+| Check | Result |
+| --- | --- |
+| Named-site routing: `RoutingTests.test_named_sites_open_their_real_url`, `RoutingTests.test_unknown_names_still_need_registration`, `ToolTests.test_open_app_named_site_uses_default_browser`, `ToolTests.test_registered_app_wins_over_site_name` | 4 passed |
+| `tests.test_core` (routing, tools, runtime, inventory) | 37 passed |
+| `tests.test_version` (version format, newest CHANGELOG entry, uniqueness/order, README heading, START-HERE banner) | 5 passed |
+| `tests.test_verify_manifest` (committed order, insertion, removal, checksum/missing/extra, untracked-file reporting, parse rejection) | 6 passed |
+| `tests.test_install_update` (in-place update preserving settings and database, rollback on failed verification, model diagnostic) | 9 passed, with `psutil` installed |
+| Manifest: `verify_manifest.py` | "covers all 142 tracked source files", no missing, extra or mismatched entries |
+| CI manifest job logic, emulated locally | `missing: []`, `extra: []`, 142 files |
+| Each of the four release commits, extracted with `git archive` and re-hashed | manifest matches its own tree at every commit (136, 137, 140, 140 files) |
+| Console API: 15 `/api/…` routes and 11 editable settings keys compared with `pcs_agent/server.py` | every route documented, none invented |
+| Console API: ad-hoc probe of a real `ConsoleServer` on an ephemeral port | 31 HTTP checks passed (401 without a session, legacy key before setup, bootstrap gate, cookie flags, CSRF refusal then success, unknown settings key 400, member 403s, delete confirmation 400, bad password 429, unknown route/task 404, empty body 413, foreign `Host` 403, unreachable Ollama 500, export shape) |
+| Version-drift guard: `__version__` set to 3.3.11 with the documents left at 3.3.10 | 4 version checks failed as intended; file restored |
 
-- Reproduced the full supplied compliance request against 3.2.1 with a simulated unresponsive model: direct_plan was None, one model call and zero tool calls before the reported timeout. This establishes a dispatch defect; it does not diagnose the user's actual Ollama server.
-- All 164 application tests passed in 25.562 seconds on Python 3.12.14 with offscreen Qt. Twelve new checks cover the full request, unavailable model bypass, explicit URL selection, private-address rejection, website blockers, missing products, bounded batches, report write failure, report-directory symlinks, preserved scope and the Qt/spawned-worker/PDF/report/storage flow. Public HTML retrieval is a controlled fixture in these checks.
-- A separate 30.003-second idle check recorded 0.038642 console CPU seconds (0.129% of one core), zero tasks and zero attempted Ollama requests. The diagnostic blocks/counts requests and isolates personal data. It measures the Linux Qt console only, not the user's Windows PC or Ollama process.
-- The recognized checklist route makes no model calls and retains full requested scope. Its terminal status is needs_attention, because website implementation, server settings, legal review and store approval remain unverified. A blocked page is not marked as inspected content.
-- No model name, model response wait or whole-task deadline was changed. General conversation and coding still require a working configured model. The existing 3.2.1 dependency pins and separate CurbSentry adapter remain.
-- Windows installation, real model behavior, native builds and production account/hosting changes were not validated in this environment.
+The browser handoff in the named-site tests is mocked. They establish the dispatcher's choice and
+its failure reporting, not that a page rendered in your default browser. The console API probe is
+a one-off check run against this source tree, not a test that ships with the package.
 
-## Dependency patch release checks
+### Release-tag dry run
 
-- Updated pypdf to 6.20.0 after pip-audit reported 49 vulnerability entries for 6.10.0. The patched six-package requirements audit reports zero known vulnerabilities. Other native binaries, OS components and model weights are outside this audit.
-- All 152 application tests passed in 29.589 seconds on CPython 3.12.14 with Qt offscreen, including actual PDF import/audit workflows and spawned workers.
-- The separate 30.005-second idle check passed: 0.044587 console CPU seconds, 0.149% of one core, 0.017% of nine logical cores, zero tasks and zero model requests. It isolates test data and measures this Linux console process only.
-- The exact pypdf 6.20.0 distribution license replaces the older version’s license file, and the source checksums were regenerated.
-- Existing Windows installations need the installer rerun to apply the dependency patch. Windows, Docker and actual Ollama behavior remain unverified here. The 45-second model timeout was not changed.
+`Tag-Strident-Release.ps1 -DryRun` resolved version 3.3.10 to commit `d1e195ce…` (the commit that
+set `__version__`), created no tag and pushed nothing, under PowerShell 7.4.6 on Linux. The
+Windows CI job now runs the same no-argument check twice, under PowerShell 7 and under Windows
+PowerShell 5.1 — the shell the `.cmd` wrappers and the tagging PC use. Neither CI run's result
+was observed when this page was written, so 5.1 execution is unproven here.
 
-## Coding release checks
+## Not verified here
 
-- The application suite passed 152 tests, including 17 new coding checks. These cover source/path limits, symlinks, immutable revisions, exact model selection, malformed/truncated replies, bounded repairs, saved failure evidence, retesting without inference, empty/skipped suites, fail-closed setup, Docker restriction arguments and cleanup failures. The supervisor also ran fixed trusted fixtures to verify passing/failing tests, a 12 KB output bound and deadline handling; these host fixture runs do not establish container isolation.
-- Cancellation was exercised with a real spawned worker and its subprocess. The owned subprocess was stopped, the known container name was passed to cleanup, and observed evidence survived cancellation. Docker cleanup calls were simulated.
-- A 10.005-second idle sample passed with zero submitted tasks, zero Ollama requests and 0.026490 console CPU seconds (0.265% of one core; 0.029% of nine logical cores). This measures the Linux Qt console process, not the user's Windows PC.
-- Docker and real Ollama inference are unavailable here. Container startup, actual isolation, Windows Docker Desktop behavior and real model coding quality remain unverified. Check the engine/image and run a small coding project on the target computer before daily use. No generated code was executed on the host as a fallback.
-- The archive excludes generated coding projects and their logs; these remain in the user's workspace and need their own backup.
+- **The full unit suite on Linux.** This environment has no root access and lacks the Qt system
+  libraries, so `python -m unittest discover -s tests -v` cannot import PyQt6 here. The `verify`
+  workflow now runs it on `ubuntu-latest` for every push; that run's result is the evidence, and
+  it was not available when this page was written. Installed packages for that job are the six
+  pinned requirements plus `libegl1 libopengl0 libxkbcommon0 libgl1 libfontconfig1`.
+- **Windows behaviour**: installation, shortcut, tray, native window, and the release-tag dry
+  run under Windows PowerShell 5.1 (a CI step covers it; its result was not seen here). Run
+  `Install-Strident.cmd`, `Check-Strident.cmd`, `Verify-Idle.cmd` and the full suite on the target
+  PC.
+- **Real model generation**: no Ollama service or GPU in this environment, so no reply from a
+  real model, no cold-load timing and no VRAM behaviour. Use `Test-Ollama.cmd` on your machine.
+- **Phone access**: Tailscale Serve, the private hostname and the console access key are
+  configured per computer; nothing here proves that path.
+- **The tag**: `v3.3.10` does not exist yet. It is created and pushed by running
+  `Tag-Strident-Release.ps1` in a checkout where you can push.
 
-## Previous direct-command release checks
+## Reproduce these checks
 
-- The complete application suite passed: 135 tests in 24.382 seconds on CPython 3.12.14 with Qt's offscreen platform on Linux. Four added routing/runtime tests exercise bare-domain open/read, executable and multi-action handling, browser handoff without app lookup or inference, and visible browser failure. Basic command checks also cover polite phrasing.
-- Checks cover spawned task workers, cancellation, deadlines, direct command routing, memory/storage, PDF product audits, listing exports, simulated Gumroad requests, website access/metadata, saved searches, CurbSentry adapter behavior and Qt interface flows.
-- Two added end-to-end idle checks verify that pre-existing settings/database bytes remain unchanged and that an attempted startup model request is blocked, counted and causes diagnostic failure. These checks caught and corrected defaults loaded before the temporary data directory was selected.
-- The six pinned dependency packages installed together and passed uv pip check. Python sources parse and local relative imports resolve.
-- The final separate idle sample ran for 10.003 seconds, using 0.012669 console CPU seconds: 0.127% of one core and 0.014% of the nine-core test machine. It submitted zero tasks and attempted zero Ollama requests. The diagnostic now uses a precise Qt timer because a coarse timer ended one sample early. The two idle diagnostic tests passed again after that change. This is a console-process sample in a shared Linux environment, not a Windows device benchmark. Microphone hardware was not instrumented.
-- Archives, executables, virtual environments, caches, private app data, old release/benchmark output and the standalone CurbSentry/storefront applications are excluded from the final source tree. The optional read-only CurbSentry adapter remains.
-- The active portrait is retained and its shortcut icon was regenerated from it. License texts are retained. Historical upstream comparison claims are not used as evidence for this cleaned build.
-- SHA256SUMS.txt records every packaged file other than itself. The downloadable ZIP is checked for CRC integrity and every listed SHA-256 before delivery.
+```powershell
+.\.venv\Scripts\python.exe verify_app.py
+.\.venv\Scripts\python.exe -I guard_strident.py --check
+.\.venv\Scripts\python.exe verify_manifest.py
+.\.venv\Scripts\python.exe -m unittest discover -s tests -v
+```
 
-The test environment had no real Ollama inference service, authenticated Gumroad account, Windows desktop, Windows tray or CurbSentry production connection. Those device/account flows remain unverified. Existing unit and spawned-process fixtures establish the exercised application behavior, not a successful real customer checkout or a faster model runner.
-
-Native Windows launch, shortcut creation, tray behavior and your installed model should be checked after restoring or installing. Install-Strident.cmd reruns the application suite with isolated temporary test data on the target computer.
-
-## Basic website command repair
-
-Before this repair, `open promptcopystudio.42web.io` selected `open_app`, which
-asked the user to register the domain as an executable. It now selects `open_url`
-with `https://promptcopystudio.42web.io` and bypasses Ollama. `read` followed by a
-bare domain likewise selects page retrieval. Polite forms such as `Please open
-Notepad` and `Could you please open promptcopystudio.42web.io?` retain direct
-routing. Requests containing multiple actions keep the complete original task.
-
-Browser handoff is mocked in the regression test; this does not demonstrate a
-rendered page or working default-browser association on the user's Windows PC.
-The tests establish the corrected dispatcher and failure reporting. The existing
-Strident CurbSentry adapter was separately exercised against the repaired native
-CurbSentry service on Linux with synthetic confirmed sightings; its alert and
-acknowledgement responses were compatible.
+On a machine where the package `.venv` exists, `python -m unittest discover -s tests -v` from the
+package folder runs everything above; live-model tests skip unless `STRIDENT_LIVE_OLLAMA=1` is
+set, and the Mac launcher test skips on Windows.

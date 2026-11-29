@@ -108,12 +108,11 @@ def untracked_files(root):
 
 
 def committed_order(root):
-    """Entry order from HEAD, falling back to the worktree manifest if HEAD has none."""
+    """Entry order from the committed manifest."""
     try:
         text = _git(root, 'show', 'HEAD:' + MANIFEST)
     except subprocess.CalledProcessError:
-        path = Path(root) / MANIFEST
-        text = path.read_text(encoding='utf-8') if path.exists() else ''
+        text = ''
     return [name for _, name in parse(text)]
 
 
@@ -125,9 +124,8 @@ def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument('--write', action='store_true',
                         help='regenerate SHA256SUMS.txt in the committed order, then verify it')
-    parser.add_argument('--root', default='.', help='package folder (default: the current one)')
     args = parser.parse_args(argv)
-    root = Path(args.root).resolve()
+    root = Path('.')
 
     try:
         tracked = tracked_files(root)

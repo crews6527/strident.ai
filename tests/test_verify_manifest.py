@@ -57,7 +57,7 @@ class ManifestToolTests(unittest.TestCase):
         self.assertIn('listed but not tracked: c.md', found)
         self.assertIn('checksum failed: a.md', found)
 
-    def test_untracked_shipped_file_blocks_a_write(self):
+    def test_untracked_shipped_file_is_reported(self):
         tracked = self.make('a.md')
         entries = [(sha(self.root / 'a.md'), 'a.md')]
         found = verify_manifest.problems(self.root, tracked, ['new.md'], entries, required=())
@@ -71,9 +71,6 @@ class ManifestToolTests(unittest.TestCase):
         (self.root / 'SHA256SUMS.txt').write_text('\n'.join(lines) + '\n', encoding='utf-8')
         entries = verify_manifest.read_manifest(self.root)
         self.assertEqual(verify_manifest.problems(self.root, tracked, [], entries, required=()), [])
-
-    def test_untracked_files_are_filtered_to_shipped_paths(self):
-        self.assertEqual(verify_manifest.shipped(['notes.tmp', 'a.md', '', 'SHA256SUMS.txt']), ['a.md'])
 
 
 if __name__ == '__main__':

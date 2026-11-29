@@ -62,7 +62,7 @@ Start with [START-HERE.txt](START-HERE.txt). To update an existing Windows insta
 
 The former whole-task timeout is now a **worker inactivity deadline** (`task_timeout`, default 300 seconds). Actual model frames, tool results and worker stage transitions renew it. Parent-generated waiting notices do not. Before the first frame arrives the model is given `model_timeout` (default 240 seconds, bounded to 600) so a cold model load or a reasoning model that emits thinking first is not reported as a fault; after frames arrive, a gap longer than a quarter of that budget, capped at 90 seconds, stops the wait and reports the socket error. A separate configurable 900-second overall ceiling (`max_task_seconds`) bounds a task even while it is making progress. Existing saved values from the former shipped defaults migrate once, including the 120-second first response and 180-second worker waits 3.3.4 installations kept; other chosen values are kept. Settings labels expose these controls.
 
-Click **Live preview / phone** for the local browser console, or use `Live-Preview.cmd` with the desktop app closed. For the phone, close Strident, run `Enable-Phone.cmd`, reopen Strident, and enable the preview. Keep the PC awake. See [phone setup and privacy](docs/live-preview.md) and the [repair report](docs/repair-report.md). This update does not publish the agent at `strident.ai.42web.io` and does not give ChatGPT automatic remote access to your PC.
+Click **Live preview / phone** for the local browser console, or use `Live-Preview.cmd` with the desktop app closed. For the phone, close Strident, run `Enable-Phone.cmd`, reopen Strident, and enable the preview. Keep the PC awake. See [phone setup and privacy](docs/live-preview.md) and the [repair report](docs/history/repair-report.md). This update does not publish the agent at `strident.ai.42web.io` and does not give ChatGPT automatic remote access to your PC.
 
 ## Existing workflows and compatibility
 
@@ -122,7 +122,7 @@ Run `Verify-Idle.cmd` for a thirty-second console CPU sample. It uses temporary 
 
 Run `Verify-Manifest.cmd` after changing any shipped file: it compares `SHA256SUMS.txt` with the tracked tree and lists a file that is missing, extra, altered or still untracked. `Verify-Manifest.cmd --write` regenerates the manifest in the committed order once the new files are added to git, so a documentation edit cannot ship a package that fails its own checksum check.
 
-[Verification](docs/verification.md) records the checks performed on this cleaned source and their limits. Windows shortcuts, tray behavior, actual model speed and live account operations still require checks on the Windows computer.
+[Verification](docs/verification.md) records the checks run for 3.3.10 and their limits; records from earlier builds are kept, clearly dated, in [verification history](docs/history/verification.md). Windows shortcuts, tray behavior, actual model speed and live account operations still require checks on the Windows computer.
 
 ## Source and licenses
 
