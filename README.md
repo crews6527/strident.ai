@@ -76,6 +76,8 @@ Strident is a Windows desktop assistant for Prompt Copy Studio. It uses Python 3
 4. Open the **Strident.AI** desktop shortcut or run `Launch-Strident.cmd`.
 5. In Settings, choose your workspace and an exact installed Ollama model. Use **Test writing model** to check the model before saving your choice. `Configure-Fast-Writing.cmd` can also test a small model already installed on your computer.
 
+Python, the `.venv` the installer creates, Ollama model setup and the GPU notes are in [SETUP.md](SETUP.md). Every settings key and the local `config.json` are documented in [CONFIG.md](CONFIG.md).
+
 Keep the project folder in place after creating the shortcut. Run `Create-Desktop-Shortcut.cmd` if you later move the project. Dependencies need internet access during installation. Ollama and model weights are installed separately.
 
 ## Available workflows
