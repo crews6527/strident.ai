@@ -28,4 +28,7 @@ matches the source tree; the build, this file and the manifest all report 3.3.9.
 the default browser instead of asking you to register an app; other names still use
 Settings > Apps, and a registered app with the same name still launches.
 
+Releasing: run .\Tag-Strident-Release.ps1 -DryRun first, then .\Tag-Strident-Release.ps1.
+-DryRun reports the commit it would tag without creating or pushing a tag.
+
 Passing automated checks does not verify your installed Ollama model.
