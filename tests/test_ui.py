@@ -170,18 +170,21 @@ class UiTests(unittest.TestCase):
             store.checkout.setText("https://example.com/buy")
             store.pages.setText("1")
             store.save_product()
-            # The audit now probes the checkout link; skip that network step for this UI-flow test.
-            self.window.submit("Audit product " + store.current_id, config=config | {"_skip_checkout_check": True})
-            # A spawned worker imports Python on Windows; allow for a loaded machine.
+            store.audit()
+            # The audit probes the real checkout link, so the verdict follows that host; the flow and
+            # the local file evidence must hold either way. A spawned worker imports Python on Windows.
             deadline = time.monotonic() + 30
             while time.monotonic() < deadline:
                 self.app.processEvents()
-                if self.window.records and next(iter(self.window.records.values()))["status"] == "complete":
+                if self.window.records and next(iter(self.window.records.values()))["status"] in {
+                        "complete", "needs_attention"}:
                     break
                 time.sleep(0.02)
             record = next(iter(self.window.records.values()))
-            self.assertEqual(record["status"], "complete")
-            self.assertEqual(record["evidence"][0]["audit"]["pages"], 1)
+            self.assertIn(record["status"], {"complete", "needs_attention"})
+            audit = record["evidence"][0]["audit"]
+            self.assertEqual(audit["pages"], 1)
+            self.assertTrue("status" in audit["checkout"] or audit["checkout"].get("error"))
             self.assertIn("My Agent", self.window.windowTitle())
             self.assertFalse(self.window.artwork.pixmap().isNull())
             self.window.close()

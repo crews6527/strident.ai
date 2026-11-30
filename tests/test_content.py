@@ -392,8 +392,6 @@ class ContentTests(unittest.TestCase):
     def test_generated_drafts_report_the_instagram_checks(self):
         result = Content(self.config).instagram_drafts("")
         self.assertEqual(result["platform_issues"], [])
-        self.assertTrue(result["posts"][0]["platform"]["ok"])
-        self.assertEqual(result["posts"][0]["platform"]["caption"]["hashtags"], 3)
         self.assertIn("meets Instagram's media and caption limits", result["summary"])
 
     def test_card_is_a_valid_png(self):

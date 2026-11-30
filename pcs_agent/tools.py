@@ -131,10 +131,8 @@ def direct_command(text: str):
     if lower in {"generate instagram posts", "create instagram posts", "draft instagram posts",
                  "generate instagram content", "create instagram content"}:
         return "instagram_drafts", {"product_id": "", "rewrite": ""}
-    match = re.fullmatch(r"(?:record|mark) instagram post ([A-Za-z0-9_-]{1,80})(?: as)? published(?: at)? (https?://\S{1,1992})", clean, re.I)
-    if match:
-        return "instagram_record", {"post_id": match.group(1), "url": match.group(2)}
-    match = re.fullmatch(r"record instagram post ([A-Za-z0-9_-]{1,80}) (https?://\S{1,1992})", clean, re.I)
+    match = re.fullmatch(r"(?:record|mark) instagram post ([A-Za-z0-9_-]{1,80})"
+                         r"(?: as)? (?:published(?: at)? )?(https?://\S{1,1992})", clean, re.I)
     if match:
         return "instagram_record", {"post_id": match.group(1), "url": match.group(2)}
     match = re.fullmatch(r"(?:release|clear) instagram hold ([A-Za-z0-9_-]{1,80})(?: because (.{1,500}))?", clean, re.I)

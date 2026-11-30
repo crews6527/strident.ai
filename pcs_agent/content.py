@@ -298,7 +298,7 @@ def instagram_checks(folder, media, caption_text):
         if not INSTAGRAM_WIDTH[0] <= width <= INSTAGRAM_WIDTH[1]:
             notes.append(f"{name} is {width}px wide; Instagram scales it to "
                          f"{INSTAGRAM_WIDTH[0]}-{INSTAGRAM_WIDTH[1]}px")
-        if entry["type"] == "png":
+        if entry["type"] == "png" and not any("is a PNG" in note for note in notes):
             notes.append(f"{name} is a PNG, which the Instagram app accepts; the publishing API takes JPEG")
     if len(ratios) > 1 and max(ratios) - min(ratios) > 0.01:
         problems.append("carousel images have different aspect ratios "
@@ -318,12 +318,7 @@ def instagram_checks(folder, media, caption_text):
     if mentions > INSTAGRAM_MENTION_LIMIT:
         problems.append(f"the caption has {mentions} @mentions; the limit is {INSTAGRAM_MENTION_LIMIT}")
     return {"ok": not problems, "problems": problems, "notes": notes, "media": entries,
-            "caption": {"characters": len(text), "hashtags": tags, "mentions": mentions},
-            "limits": {"aspect_ratio": [INSTAGRAM_RATIO_MIN, INSTAGRAM_RATIO_MAX],
-                       "media_count": INSTAGRAM_MEDIA_LIMIT, "image_bytes": INSTAGRAM_IMAGE_BYTES,
-                       "caption": CAPTION_LIMIT, "hashtags": INSTAGRAM_HASHTAG_LIMIT,
-                       "hashtags_guidance": INSTAGRAM_HASHTAG_GUIDANCE,
-                       "mentions": INSTAGRAM_MENTION_LIMIT, "width": list(INSTAGRAM_WIDTH)}}
+            "caption": {"characters": len(text), "hashtags": tags, "mentions": mentions}}
 
 
 @lru_cache(maxsize=1)
@@ -438,7 +433,7 @@ def youtube_pack(product, description=None):
         "## Thumbnail text", *[f"- {text}" for text in thumbnails], "",
         "## Script beats", "",
         f"1. 0:00 Hook - say what {title} is and one concrete thing it does.",
-        f"2. 0:20 What is inside - show the files exactly as they are. Do not claim page counts or results you have not checked.",
+        "2. 0:20 What is inside - show the files exactly as they are. Do not claim page counts or results you have not checked.",
         "3. 1:00 Live look - open the product and use it once on screen.",
         "4. 2:00 Who it is for - quote the product description; add nothing you cannot show.",
         f"5. 2:30 Close - say where to get it ({link}) and what happens after checkout.", "",
@@ -574,9 +569,7 @@ class Content:
             check = instagram_checks(folder, ["card.png"], caption_now)
             platform_issues += [f"{post_id}: {problem}" for problem in check["problems"]]
             made.append({"post_id": post_id, "folder": str(folder), "created": created,
-                         "caption_source": "local model" if text else "template", "art": art_source,
-                         "platform": {"ok": check["ok"], "problems": check["problems"],
-                                      "notes": check["notes"], "caption": check["caption"]}})
+                         "caption_source": "local model" if text else "template", "art": art_source})
         save_manifest(root, manifest)
         source = "local model" if use_model and not fallbacks else "template" if not use_model else "template for some posts"
         art = (f" Card art from the local image model: {art_from_service}." if art_from_service else

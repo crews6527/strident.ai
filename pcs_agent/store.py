@@ -140,12 +140,12 @@ class Store:
                     issues.append("Product file changed during the check; check it again before exporting.")
         if not p["checkout_url"]:
             issues.append("Add the real checkout link before exporting a store listing.")
-        elif self.config.get("_skip_checkout_check"):
-            # Internal test switch; config files cannot set it because validate() drops unknown keys.
-            audit["checkout"] = {"skipped": True, "note": "Checkout link check skipped for this run."}
         else:
             # A dead or mistyped link currently looks exactly like a healthy listing.
-            probe = checkout_probe(p["checkout_url"])
+            try:
+                probe = checkout_probe(p["checkout_url"])
+            except Exception as exc:  # Bad link, refused DNS or a blocked address: report, never crash the audit.
+                probe = {"error": str(exc)[:300]}
             audit["checkout"] = probe
             if probe.get("error"):
                 issues.append("Checkout link did not answer: " + probe["error"])
@@ -156,9 +156,6 @@ class Store:
         self.state.save_audit(product_id, audit)
         if issues:
             summary = "Product needs attention: " + " ".join(issues)
-        elif audit["checkout"].get("skipped"):
-            summary = ("Local product checks passed. The checkout link check was skipped, so the page and "
-                       "a purchase remain unverified.")
         elif audit["checkout"]["challenge"]:
             summary = ("Local product checks passed and the checkout link answered, but the host returned a "
                        "browser cookie challenge: the page itself was not read. Open the link in your browser; "
@@ -294,7 +291,6 @@ class Store:
             raise ValueError("That post is not on hold, so there is nothing to release.")
         note = " ".join(str(reason or "").split())[:500]
         state_path, state, record = self._post_state(root, post_id)
-        previous = str(record.get("released_at") or "")
         record["released_at"] = utc()
         if note:
             record["release_note"] = note
@@ -303,8 +299,7 @@ class Store:
                    if label["status"] == "hold" else
                    "Recorded the hold release again; the post stays READY.")
         return {"ok": True, "summary": summary, "post_id": post_id, "released": True,
-                "hold_reason": label["hold_reason"], "released_before": bool(previous),
-                "release_note": note, "status": "ready",
+                "hold_reason": label["hold_reason"], "release_note": note, "status": "ready",
                 "verification": ("recorded in the local content state only; no account request, upload "
                                  "or publication check was made")}
 

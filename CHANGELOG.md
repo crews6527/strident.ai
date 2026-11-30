@@ -53,6 +53,10 @@ release is tagged `v<version>` in Git.
   checks per post. The caption templates now cap hashtags at the five the help centre describes, and a
   PNG is noted as app-only because the publishing API takes JPEG. Limits come from Meta's IG User Media
   reference, read 2026-11-29; they are published limits, not proof that Instagram accepts an upload.
+- The store audit now reports a checkout link it cannot even attempt — a malformed link, refused DNS
+  or a blocked address — as a normal issue with the reason, instead of letting the probe abort the
+  whole task. The internal test-only `_skip_checkout_check` switch is gone; the spawned-worker tests
+  run the real probe and assert the audit evidence and flow, not a particular host's answer.
 - `Release instagram hold <post-id>` (also `Clear instagram hold <id>`, the `instagram_release` tool and
   a `Release hold` button on the Store page) writes `released_at` and an optional `release_note` into the
   content state the queue reads, so a held post is READY again and `Prepare next Instagram post` can pick

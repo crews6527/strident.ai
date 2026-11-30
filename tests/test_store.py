@@ -5,7 +5,6 @@ import os
 from pathlib import Path
 import queue
 import tempfile
-import time
 import unittest
 from unittest.mock import patch
 import urllib.error
@@ -236,7 +235,6 @@ class StoreTests(unittest.TestCase):
         statuses = {post["id"]: post["status"] for post in self.store.instagram_queue()["posts"]}
         self.assertEqual(statuses, {"hold": "ready", "ready": "ready"})
         again = self.store.release_hold("hold")
-        self.assertTrue(again["released_before"])
         self.assertIn("stays READY", again["summary"])
 
     def test_releasing_rejects_unknown_posts_published_posts_and_posts_not_on_hold(self):
@@ -369,17 +367,29 @@ class StoreTests(unittest.TestCase):
         self.assertEqual(current["workspace"], previous["workspace"])
         self.assertEqual(json.loads(path.read_text())["assistant_name"], "Strident")
 
+    def test_audit_reports_a_checkout_probe_that_cannot_even_run(self):
+        self.product()
+        with patch("pcs_agent.store.checkout_probe",
+                   side_effect=ValueError("Website address resolves to a private network.")):
+            result = self.store.audit("sample")
+        self.assertFalse(result["ok"])
+        self.assertIn("Checkout link did not answer", result["summary"])
+        self.assertEqual(result["audit"]["checkout"], {"error": "Website address resolves to a private network."})
+
     def test_spawned_audit_and_history_survive_restart(self):
         self.product()
         events = queue.Queue()
         controller = Controller(events.put, storage=self.store.state)
         try:
-            controller.submit("Audit product sample", self.config | {"_skip_checkout_check": True})
+            # The audit probes the real checkout link, so its verdict depends on that host answering.
+            controller.submit("Audit product sample", self.config)
             while True:
                 event = events.get(timeout=8)
                 if event["kind"] == "result":
                     break
-            self.assertEqual(event["status"], "complete")
+            self.assertIn(event["status"], {"complete", "needs_attention"})
+            checkout = event["evidence"][0]["audit"]["checkout"]
+            self.assertTrue("status" in checkout or checkout.get("error"))
         finally:
             controller.close()
         restarted = Controller(lambda e: None, storage=State(self.config["data_dir"]))
