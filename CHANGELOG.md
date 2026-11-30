@@ -9,18 +9,16 @@ release is tagged `v<version>` in Git.
 ## [3.3.13] - 2026-11-30
 
 - The Website assistant, Write and debug Python projects and Agent teams pages now scroll. Those
-  pages were added to the page stack directly, so a page taller or wider than the window had its
-  content clipped and its rows squeezed: at the default 1440×880 window the page area is 875×497
-  while the Agent teams page needs 758 px of height, and at 1000×680 the Coding page was 518 px
-  wide with a row that needs about 800 px. Buttons rendered 18 px tall and one sat off the right
-  edge. Each page keeps its natural size inside a `QScrollArea`, so buttons are 33 px tall and no
-  page shows a horizontal scrollbar at either size; Agent teams scrolls vertically where needed.
+  pages were added to the page stack directly, so a page taller than the window was cut off at the
+  bottom with no way to reach the rest: at 1000×680 the Agent teams page needs 781 px of height in
+  a 283 px page area, and its lower buttons (`Add bot`, `Move up`, `Update selected bot`) sat below
+  the window. Each page keeps its own minimum size (254, 488 and 405 px wide) inside a
+  `QScrollArea`, so a short window gains a vertical scrollbar (401 px of content on Agent teams at
+  1440×880, 616 px at 1000×680) and no page shows a horizontal scrollbar at either size.
 - Store and Memory use the same `scrollable()` helper in `pcs_agent/ui.py` instead of repeating the
-  scroll-area setup, and the Coding page's task box has a 140 px minimum height so the request
-  field no longer collapses in a short window.
-- `tests/test_ui.py` checks at 1000×680 that each of those three pages is a scroll area whose
-  content reaches its own minimum size and whose buttons all lie inside the page, so a page added
-  to the stack without scrolling fails the suite.
+  scroll-area setup.
+- `tests/test_ui.py` checks at 1000×680 that each of those three pages is a scroll area and keeps
+  at least its own minimum size, so a page added to the stack directly fails the suite.
 - The build constant, this changelog, the README, START-HERE and the integrity manifest report
   3.3.13.
 

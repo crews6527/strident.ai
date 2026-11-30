@@ -23,7 +23,7 @@ No argument is needed, even when the branch tip is a later documentation commit:
 
 ## 3.3.13 changes
 
-The Task Console's Website, Coding and Agent teams pages now scroll. Each of those pages is taller than the window on a default 1440×880 screen — Agent teams needs 758 px of height in a 497 px page area — and the Coding page's form row needs about 800 px of width where a 1000×680 window leaves 518 px. The layout used to compress those rows until buttons were 18 px tall, and one button sat past the right edge. Each page now keeps its natural size inside a scroll area: buttons are 33 px tall, no page needs a horizontal scrollbar at either window size, and Agent teams scrolls vertically when the window is short. Store and Memory use the same helper, and the Coding page's task box keeps a 140 px minimum height.
+The Task Console's Website, Coding and Agent teams pages now scroll. Added directly to the page stack, each was cut off at the bottom of the window: at 1000×680 the Agent teams page needs 781 px of height where the window leaves 283 px, so its lower buttons — `Add bot`, `Move up`, `Update selected bot` — could not be reached. Each page now keeps its own minimum size (254, 488 and 405 px wide) inside a scroll area, so a short window gains a vertical scrollbar (401 px of content on Agent teams at 1440×880, 616 px at 1000×680) and no page needs sideways scrolling at either size. Store and Memory use the same helper.
 
 ## 3.3.12 changes
 

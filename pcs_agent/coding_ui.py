@@ -31,7 +31,6 @@ class CodingPage(QWidget):
         form.addRow('Coding task deadline', self.deadline)
         root.addLayout(form)
         self.request = QPlainTextEdit()
-        self.request.setMinimumHeight(140)
         self.request.setPlaceholderText('Example: Write a CSV expense summary grouped by category. Test empty input, invalid amounts and normal totals.')
         root.addWidget(self.request, 1)
         row = QHBoxLayout()
