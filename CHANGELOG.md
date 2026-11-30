@@ -6,6 +6,24 @@ and Check-Strident (`diagnose_install.py`) all read that constant. The newest en
 must match it — `tests/test_version.py` fails the build when they disagree — and each
 release is tagged `v<version>` in Git.
 
+## [3.3.13] - 2026-11-30
+
+- The Website assistant, Write and debug Python projects and Agent teams pages now scroll. Those
+  pages were added to the page stack directly, so a page taller or wider than the window had its
+  content clipped and its rows squeezed: at the default 1440×880 window the page area is 875×497
+  while the Agent teams page needs 758 px of height, and at 1000×680 the Coding page was 518 px
+  wide with a row that needs about 800 px. Buttons rendered 18 px tall and one sat off the right
+  edge. Each page keeps its natural size inside a `QScrollArea`, so buttons are 33 px tall and no
+  page shows a horizontal scrollbar at either size; Agent teams scrolls vertically where needed.
+- Store and Memory use the same `scrollable()` helper in `pcs_agent/ui.py` instead of repeating the
+  scroll-area setup, and the Coding page's task box has a 140 px minimum height so the request
+  field no longer collapses in a short window.
+- `tests/test_ui.py` checks at 1000×680 that each of those three pages is a scroll area whose
+  content reaches its own minimum size and whose buttons all lie inside the page, so a page added
+  to the stack without scrolling fails the suite.
+- The build constant, this changelog, the README, START-HERE and the integrity manifest report
+  3.3.13.
+
 ## [3.3.12] - 2026-11-29
 
 - `Audit product <id>` now fetches the product's checkout link once, bounded to eight seconds, and

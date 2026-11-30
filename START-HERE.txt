@@ -1,4 +1,4 @@
-STRIDENT.AI 3.3.12 DESKTOP UPDATE
+STRIDENT.AI 3.3.13 DESKTOP UPDATE
 
 Windows: Install-Strident.cmd, then Launch-Strident.cmd.
 Mac: In Terminal, enter the extracted app folder, then run:
@@ -57,6 +57,8 @@ contains; one that invents a price or page count is sent back once, then the tem
 is used. Instagram drafts use one image per product from your local image service for
 the card, with no text drawn on it; the gradient card is kept when that service is
 not running, and card art you supplied yourself is never replaced.
+3.3.13: The Website, Write and debug Python and Agent teams pages scroll, so their buttons
+and fields keep their full size instead of being squeezed or cut off in a small window.
 
 Releasing: run .\Tag-Strident-Release.ps1 -DryRun first, then .\Tag-Strident-Release.ps1.
 -DryRun reports the commit it would tag without creating or pushing a tag.

@@ -68,6 +68,14 @@ def panel():
     return frame, layout
 
 
+def scrollable(page):
+    """Keep a tall or wide page reachable instead of clipping its controls."""
+    scroll = QScrollArea()
+    scroll.setWidgetResizable(True)
+    scroll.setWidget(page)
+    return scroll
+
+
 class Bus(QObject):
     event = pyqtSignal(dict)
     models = pyqtSignal(dict)
@@ -364,14 +372,11 @@ class ConsoleWindow(QMainWindow):
         self.store_page = StorePage(self)
         self.memory_page = MemoryPage(self)
         for page in (self.store_page, self.memory_page):
-            scroll = QScrollArea()
-            scroll.setWidgetResizable(True)
-            scroll.setWidget(page)
-            self.pages.addWidget(scroll)
+            self.pages.addWidget(scrollable(page))
         self.curbsentry_page = CurbSentryPage(self)
         self.pages.addWidget(self.curbsentry_page)
-        website_page = QWidget()
-        site = QVBoxLayout(website_page)
+        self.website_page = QWidget()
+        site = QVBoxLayout(self.website_page)
         site.addWidget(label("Website assistant", "title"))
         self.site_label = label(config["store_url"], "teal", True)
         site.addWidget(self.site_label)
@@ -384,11 +389,11 @@ class ConsoleWindow(QMainWindow):
             site.addWidget(button)
         site.addWidget(label("Public page checks work without Ollama. Suggestions use the writing model. Hosting edits need a hosting connection; this release exports reports and product listings for review.", "muted", True))
         site.addStretch()
-        self.pages.addWidget(website_page)
+        self.pages.addWidget(scrollable(self.website_page))
         self.coding_page = CodingPage(self)
-        self.pages.addWidget(self.coding_page)
+        self.pages.addWidget(scrollable(self.coding_page))
         self.bots_page = BotsPage(self)
-        self.pages.addWidget(self.bots_page)
+        self.pages.addWidget(scrollable(self.bots_page))
         if not preview and not config.get("model"):
             self.setup_banner, setup = panel()
             setup.addWidget(label("MODEL SETUP", "eyebrow"))

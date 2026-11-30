@@ -1,10 +1,10 @@
-# Desktop update (3.3.12)
+# Desktop update (3.3.13)
 
-See [Windows and Mac launch instructions and live acceptance checks](docs/desktop-recovery.md). This update makes `Audit product <id>` fetch the product's checkout link: the audit now records the link's HTTP status, final address and content type, and a link that errors or answers HTTP 400 or above fails the check and blocks `Export listing`. A response proves the page answers, not that a purchase completes, and a host's browser challenge is reported as unread rather than passed. The 3.3.11 content generators are described under [3.3.11 changes](#3311-changes). Real model generation on your computer still requires live verification.
+See [Windows and Mac launch instructions and live acceptance checks](docs/desktop-recovery.md). This update fixes the Task Console pages that were cut off: the Website assistant, Write and debug Python projects and Agent teams pages now scroll, so their fields and buttons keep their full size instead of being squeezed to 18 px and pushed off the page. The 3.3.12 product-audit and Store work is described under [3.3.12 changes](#3312-changes). Real model generation on your computer still requires live verification.
 
 ## Build version
 
-The build identifies itself with `pcs_agent.__version__`. The console title, the task log, `apply_update.py` and Check-Strident (`diagnose_install.py`) read that constant rather than this page. [CHANGELOG.md](CHANGELOG.md) records every release, the current release is tagged `v3.3.12` in Git, and Check-Strident fails when the installed constant and the newest changelog entry disagree.
+The build identifies itself with `pcs_agent.__version__`. The console title, the task log, `apply_update.py` and Check-Strident (`diagnose_install.py`) read that constant rather than this page. [CHANGELOG.md](CHANGELOG.md) records every release, the current release is tagged `v3.3.13` in Git, and Check-Strident fails when the installed constant and the newest changelog entry disagree.
 
 ## Tag a release
 
@@ -19,7 +19,11 @@ Run `-DryRun` first: it resolves the same commit and reports it without creating
 
 It also checks the release signature first: a commit that carries `release_key.json` must carry a matching `SHA256SUMS.sig`, and the tag message records which key verified it, or that the commit is unsigned. Pass `-VerifySignature` to run only that check and exit 0 or 1 without creating or pushing anything; `tests\tag_signature_smoke.ps1` walks a scratch repository through unsigned, missing, stale and matching signatures so the refusal can be seen.
 
-No argument is needed, even when the branch tip is a later documentation commit: it reads the version from `pcs_agent/__init__.py`, then tags the commit that already carries tag `v3.3.12` or, when the tag is missing here, the commit that set `__version__ = "3.3.12"`. It refuses to tag a commit whose build version differs, creates the annotated tag only when it is missing, pushes just `refs/tags/v3.3.12`, and confirms with `git ls-remote` that the remote reports the tag on that commit. Re-running it is safe: an existing tag is accepted only when it points at that commit, and a tag already published there is not pushed again. Pass `-Commit <sha>` (and `-Version` if the build file does not carry it yet) to tag a specific commit instead. It creates no GitHub release page and moves no branch.
+No argument is needed, even when the branch tip is a later documentation commit: it reads the version from `pcs_agent/__init__.py`, then tags the commit that already carries tag `v3.3.13` or, when the tag is missing here, the commit that set `__version__ = "3.3.13"`. It refuses to tag a commit whose build version differs, creates the annotated tag only when it is missing, pushes just `refs/tags/v3.3.13`, and confirms with `git ls-remote` that the remote reports the tag on that commit. Re-running it is safe: an existing tag is accepted only when it points at that commit, and a tag already published there is not pushed again. Pass `-Commit <sha>` (and `-Version` if the build file does not carry it yet) to tag a specific commit instead. It creates no GitHub release page and moves no branch.
+
+## 3.3.13 changes
+
+The Task Console's Website, Coding and Agent teams pages now scroll. Each of those pages is taller than the window on a default 1440×880 screen — Agent teams needs 758 px of height in a 497 px page area — and the Coding page's form row needs about 800 px of width where a 1000×680 window leaves 518 px. The layout used to compress those rows until buttons were 18 px tall, and one button sat past the right edge. Each page now keeps its natural size inside a scroll area: buttons are 33 px tall, no page needs a horizontal scrollbar at either window size, and Agent teams scrolls vertically when the window is short. Store and Memory use the same helper, and the Coding page's task box keeps a 140 px minimum height.
 
 ## 3.3.12 changes
 
@@ -147,7 +151,7 @@ Run `Verify-Idle.cmd` for a thirty-second console CPU sample. It uses temporary 
 
 Run `Verify-Manifest.cmd` after changing any shipped file: it compares `SHA256SUMS.txt` with the tracked tree and lists a file that is missing, extra, altered or still untracked. `Verify-Manifest.cmd --write` regenerates the manifest in the committed order once the new files are added to git, so a documentation edit cannot ship a package that fails its own checksum check.
 
-[Verification](docs/verification.md) records the checks run for 3.3.12 and their limits; records from earlier builds are kept, clearly dated, in [verification history](docs/history/verification.md). Windows shortcuts, tray behavior, actual model speed and live account operations still require checks on the Windows computer.
+[Verification](docs/verification.md) records the checks run for 3.3.13 and their limits; records from earlier builds are kept, clearly dated, in [verification history](docs/history/verification.md). Windows shortcuts, tray behavior, actual model speed and live account operations still require checks on the Windows computer.
 
 ## Source and licenses
 
@@ -157,7 +161,7 @@ Application source is covered by [LICENSE.md](LICENSE.md). Dependencies have the
 
 ## Update the existing installation
 
-Extract the package separately, close Strident including its tray instance, run Apply-Strident-Update.cmd and select the existing folder containing main.py and .venv. The updater backs up source, verifies the installed copy and rolls source back on failure, reinstalling the dependency versions the installation had before the update. Files the new package no longer ships are removed and kept in the backup; settings and databases are never touched. Launch the selected folder and confirm the build and source folder in the task log header, for example `Strident.AI 3.3.12 | Source folder: ...`. The desktop shortcut points at the folder whose installer created it.
+Extract the package separately, close Strident including its tray instance, run Apply-Strident-Update.cmd and select the existing folder containing main.py and .venv. The updater backs up source, verifies the installed copy and rolls source back on failure, reinstalling the dependency versions the installation had before the update. Files the new package no longer ships are removed and kept in the backup; settings and databases are never touched. Launch the selected folder and confirm the build and source folder in the task log header, for example `Strident.AI 3.3.13 | Source folder: ...`. The desktop shortcut points at the folder whose installer created it.
 
 ## Release signing
 

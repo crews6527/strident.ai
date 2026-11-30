@@ -4,7 +4,7 @@ from pathlib import Path
 import tempfile
 import time
 import unittest
-from PyQt6.QtWidgets import QApplication, QPushButton
+from PyQt6.QtWidgets import QApplication, QPushButton, QScrollArea
 from pcs_agent.config import validate
 from pcs_agent.tools import direct_command
 from pcs_agent.ui import ConsoleWindow, Settings
@@ -50,6 +50,24 @@ class UiTests(unittest.TestCase):
         for title, expected in (("Files", 1), ("Tools", 2), ("Console", 0)):
             self.window.navigate(title)
             self.assertEqual(self.window.pages.currentIndex(), expected)
+
+    def test_navigation_pages_scroll_instead_of_clipping_controls(self):
+        self.window.resize(1000, 680)
+        self.window.show()
+        self.app.processEvents()
+        for title, index in (("Website", 6), ("Coding", 7), ("Agent teams", 8)):
+            self.window.navigate(title)
+            self.assertEqual(self.window.pages.currentIndex(), index)
+            scroll = self.window.pages.currentWidget()
+            self.assertIsInstance(scroll, QScrollArea)
+            page = scroll.widget()
+            # The page keeps its natural size and the scroll area reaches the rest,
+            # instead of squeezing rows and clipping buttons off the page.
+            hint = page.minimumSizeHint()
+            self.assertGreaterEqual(page.width(), hint.width())
+            self.assertGreaterEqual(page.height(), hint.height())
+            for button in page.findChildren(QPushButton):
+                self.assertTrue(page.rect().contains(button.geometry()), button.text())
 
     def test_status_and_evidence_survive_cancel(self):
         w = self.window

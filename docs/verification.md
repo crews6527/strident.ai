@@ -1,14 +1,26 @@
-# Verification: 3.3.12
+# Verification: 3.3.13
 
-Checks run November 29, 2026 (UTC) on Linux with CPython 3.12. Qt could not load in that
-environment, so no GUI module was executed there; the full suite is covered by CI instead. The
-Windows desktop, a real Ollama generation, the Tailscale phone path and the release tag itself
-were not exercised either; each is listed under [Not verified](#not-verified-here). Records for
-earlier builds are in [verification history](history/verification.md) and are not evidence for
-this release.
+Checks run November 30, 2026 (UTC) on Linux with CPython 3.12. Qt loaded offscreen here with its
+system libraries extracted into a local directory, so the GUI tests in `tests/test_ui.py` executed
+and the page sizes below were measured; the packaged Windows desktop, a real Ollama generation, the
+Tailscale phone path and the release tag itself were not exercised, and each is listed under
+[Not verified](#not-verified-here). Records for earlier builds are in
+[verification history](history/verification.md) and are not evidence for this release; the 3.3.12
+feature checks listed below were re-run unchanged by the full suite on this tree.
 
 ## What changed in this release
 
+- The Task Console's Website, Coding and Agent teams pages are wrapped in a `QScrollArea`
+  (`pcs_agent/ui.py: scrollable`, shared with Store and Memory) instead of being added to the page
+  stack directly. Before the change, at the default 1440×880 window the page area was 875×497 while
+  the Agent teams page's minimum size was 758 px high, and at 1000×680 the Coding page was 518 px
+  wide against a row needing about 800 px; rows were compressed until buttons rendered 18 px tall and
+  one button lay past the right edge. After the change each page keeps its minimum size: buttons
+  render 33 px tall, the minimum widths are 254 px (Website), 488 px (Coding) and 405 px (Agent
+  teams) so no page shows a horizontal scrollbar at either window size, and Agent teams scrolls
+  vertically where the window is short (401 px of 497 at 1440×880, 616 px at 1000×680). The Coding
+  page's request box now has a 140 px minimum height. `tests/test_ui.py` fails when one of those
+  three pages is not a scroll area or a button lies outside its page.
 - `Store.audit` now probes the checkout link (`checkout_probe`, eight-second bound) and records
   `status`, `final_url`, `content_type` and a browser-challenge flag. An error, a timeout or an
   HTTP status of 400 or above fails the audit, which blocks `Export listing`; a 200-399 answer is
@@ -45,7 +57,7 @@ this release.
   name in that table is treated as a site, so an ordinary word still routes to app registration,
   a registered app of the same name still launches, and a model-issued `open_app` for one of
   those names falls back to the browser.
-- The build reports 3.3.12 in `pcs_agent/__init__.py`, CHANGELOG.md, README.md and
+- The build reports 3.3.13 in `pcs_agent/__init__.py`, CHANGELOG.md, README.md and
   START-HERE.txt, and a test now fails when those disagree.
 - New shipped documentation: SETUP.md, CONFIG.md, API_REFERENCE.md.
 - `verify_manifest.py` / `Verify-Manifest.cmd` verify or regenerate `SHA256SUMS.txt`. CI runs the
@@ -71,7 +83,7 @@ this release.
   so `docs/` describes this build only. `docs/live-preview.md` lost a stale "historical" line but
   keeps the current phone setup text.
 
-## Checks run for 3.3.12
+## Checks run for 3.3.13
 
 | Check | Result |
 | --- | --- |
@@ -83,9 +95,9 @@ this release.
 | `tests.test_install_update` (in-place update preserving settings and database, removal of files the new manifest drops, rollback restoring files and dependency versions, model diagnostic) | 16 passed, with `psutil` installed |
 | `tests.test_release_signature` (signed package accepted, manifest changed after signing refused, another key refused, unsigned package refused while a key is installed, weak 512-bit key refused, delegation to the installed updater, and the `verify_manifest.py` gate: key without a signature, stale signature, weak committed key) | 17 passed, with a 2048-bit test key |
 | `tests.test_content` (Instagram draft is READY and prepares for upload, rerun keeps an edited caption and a hold, long descriptions trimmed to 2,200 characters, YouTube pack inside the workspace and within field limits, missing folder and foreign manifest refused, direct commands and schemas, card is a valid PNG, model rewrite used and capped, model failure and unselected model fall back to the template, rewritten caption keeps `caption.previous.txt`, YouTube rewrite keeps chapters, link and limit, unknown rewrite value refused, generated art replaces the placeholder, unavailable image service keeps the gradient with its reason, user art kept and the service not called, `image_art` uses `/sdapi/v1/txt2img` at 640×800 with no-text prompts, an invented page count is sent back once and the clean answer is kept, a second violation falls back to the template, numbers and prices from the record are allowed, a page count in words is checked, and the YouTube description falls back with its reason, channel links differ per channel with old UTMs replaced, drafts and `instagram_prepare` hand over the Instagram tags, a rewrite keeps exactly one tagged link, a plain link in a rewrite is upgraded, and the YouTube pack carries its own tags, the Instagram pre-flight checks: a real card and caption pass with their counts, a wrong aspect ratio, a non-JPEG/PNG file, a file over 8 MB, an unreadable image, an over-long caption, 31 hashtags and an empty media list are refused, six hashtags are a note, a carousel with mixed ratios is refused as it would be cropped, PNG and JPEG headers are read, and generated drafts report the checks) | 33 passed |
-| `tests.test_ui` (native console renders, setup banner only without a model, navigation, evidence survives cancel, clear finished, search links in commands and results, no duplicate direct reply, settings defaults, GUI to worker flow, store form to spawned PDF audit, memory review changes model context, the six Store page draft and queue buttons submit commands the parser routes and narrow to the selected product, and the record button refuses a blank ID or a non-public link before submitting) | 13 passed, offscreen Qt with the pinned `requirements.txt` versions |
+| `tests.test_ui` (native console renders, setup banner only without a model, navigation, evidence survives cancel, clear finished, search links in commands and results, no duplicate direct reply, settings defaults, GUI to worker flow, store form to spawned PDF audit, memory review changes model context, the six Store page draft and queue buttons submit commands the parser routes and narrow to the selected product, the record button refuses a blank ID or a non-public link before submitting, and the Website, Coding and Agent teams pages are scroll areas at 1000×680 whose content reaches its minimum size and whose buttons all lie inside the page) | 14 passed, offscreen Qt with the pinned `requirements.txt` versions |
 | `tests.test_compliance` (explicit commands bypass an unavailable model, target selection, route visible before model, negated requests not treated as tasks, local addresses refused, blocked website keeps the product audit, bounded batches, no fabricated completion, report write failures and symlinked reports, native UI to spawned worker to saved evidence) | 14 passed |
-| Full suite, `python -m unittest discover -s tests` in a venv built from `requirements.txt` (Qt system libraries extracted locally without root, `QT_QPA_PLATFORM=offscreen`) | 343 tests, OK, 1 skipped |
+| Full suite, `python -m unittest discover -s tests` in a venv built from `requirements.txt` (Qt system libraries extracted locally without root, `QT_QPA_PLATFORM=offscreen`) | 354 tests, OK, 1 skipped |
 | `tests/tag_signature_smoke.ps1` (unsigned commit allowed and recorded, key without a signature refused, signature over other bytes refused, matching signature accepted, dry run reports it) | 5 cases passed under PowerShell 7.4.6 on Linux |
 | `windows-update` CI job (builds a v3.3.9 installation, applies this package with `Apply-Strident-Update.cmd`, checks the dropped files are pruned and `guard_strident.py --check` passes, then fails verification with a changed pin and checks the rollback restores every file and the previous `pyaes` version) | not run yet; the job was added in this release and its first result is the push that carries this page |
 | Manifest: `verify_manifest.py` | "covers all 147 tracked source files", no missing, extra or mismatched entries |
@@ -129,7 +141,7 @@ was observed when this page was written, so 5.1 execution is unproven here.
 - **The release key**: no production key exists yet, so every package installs unsigned.
   Signature checking was exercised with a 2048-bit test key created for the tests, but no
   release has been signed and `Sign-Release.ps1` has not run (no PowerShell here).
-- **The tag**: `v3.3.12` does not exist yet. It is created and pushed by running
+- **The tag**: `v3.3.13` does not exist yet. It is created and pushed by running
   `Tag-Strident-Release.ps1` in a checkout where you can push.
 
 ## Reproduce these checks
