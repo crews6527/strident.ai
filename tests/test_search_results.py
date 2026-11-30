@@ -49,6 +49,16 @@ class SearchResultsTests(unittest.TestCase):
         self.assertEqual(result["status"], "needs_attention")
         self.assertIn("No saved web search", result["summary"])
 
+    def test_live_data_question_searches_the_web_without_a_model(self):
+        with patch("pcs_agent.tools.ToolRunner.search_web", return_value=SEARCH) as search, \
+                patch("pcs_agent.runtime.Ollama", side_effect=AssertionError("model must not run")):
+            result = execute("What is the weather today in Columbia, Missouri?",
+                             validate({"model": "unavailable:4b"}), "", [], lambda event: None)
+        search.assert_called_once_with(query="weather today in Columbia, Missouri")
+        self.assertEqual(result["status"], "complete")
+        self.assertEqual(result["metrics"]["route"], "direct")
+        self.assertIn("Actual supplied snippet 1", result["reply"])
+
     def test_internet_check_is_a_direct_command(self):
         with patch("pcs_agent.tools.ToolRunner.check_web", return_value={"ok": True, "summary": "Outbound HTTPS is working."}) as check, patch("pcs_agent.runtime.Ollama", side_effect=AssertionError("model must not run")):
             result = execute("Check my internet connection", validate({"model": "unavailable:4b"}), "", [], lambda event: None)

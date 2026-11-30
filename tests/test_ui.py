@@ -102,6 +102,21 @@ class UiTests(unittest.TestCase):
         w.on_event({"id": "t1", "kind": "result", "status": "complete", "summary": result["summary"], "reply": format_search_results(result), "evidence": []})
         self.assertEqual(w.console.toPlainText().count("https://example.com/unique"), 1)
 
+    def test_routed_failure_prints_one_log_line_and_the_final_status(self):
+        w = self.window
+        message = ("The default Docker engine must be running Linux containers. Start Docker Desktop "
+                   "and check its engine/context. Generated code was not executed.")
+        entry = {"ok": False, "summary": message}
+        w.on_event({"id": "t9", "kind": "queued", "command": "sandbox status"})
+        w.on_event({"id": "t9", "kind": "tool", "name": "coding_error", "result": entry})
+        w.on_event({"id": "t9", "kind": "result", "status": "needs_attention", "summary": message,
+                    "reply": "", "evidence": [{"tool": "coding_error", **entry}]})
+        text = w.console.toPlainText()
+        self.assertIn("coding_error: " + message, text)
+        self.assertIn("NEEDS ATTENTION: " + message, text)
+        self.assertEqual(text.count(message), 2)
+        self.assertEqual(w.records["t9"]["evidence"], [{"tool": "coding_error", **entry}])
+
     def test_settings_constructs(self):
         config = validate({})
         dialog = Settings(config, self.window)

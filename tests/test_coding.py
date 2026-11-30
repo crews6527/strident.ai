@@ -81,6 +81,8 @@ class CodingTests(unittest.TestCase):
             result = execute('/code demo write an adder', self.config, '', [], self.events.append)
         self.assertEqual(result['status'], 'needs_attention')
         self.assertIn('Docker is missing', result['summary'])
+        self.assertEqual(result['reply'], '')
+        self.assertEqual([entry['tool'] for entry in result['evidence']], ['coding_error'])
         model.assert_not_called()
         self.assertFalse((Path(self.temp.name)/'Coding').exists())
 

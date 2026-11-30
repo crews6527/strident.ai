@@ -605,7 +605,8 @@ class ConsoleWindow(QMainWindow):
             record["evidence"].append(result)
             self.console.appendPlainText(f"\n[{task_id}] {event['name']}: {result['summary']}")
             formatted = format_tool_result(result)
-            if formatted:
+            # The line above already showed this sentence when the result carries no more.
+            if formatted and formatted.strip() != str(result.get("summary", "")).strip():
                 self.console.appendPlainText(formatted)
                 record.setdefault("shown_tool_replies", []).append(formatted)
             self.logs.appendPlainText(f"[{task_id}] {json.dumps(result, ensure_ascii=False)}")
@@ -617,7 +618,9 @@ class ConsoleWindow(QMainWindow):
             if event.get("evidence"):
                 record["evidence"] = event["evidence"]
             if event.get("reply"):
-                if not record["reply"] and event["reply"] not in record.get("shown_tool_replies", []):
+                # The status line below prints the summary; do not repeat it as the body.
+                same_as_status = event["reply"].strip() == str(event.get("summary", "")).strip()
+                if not same_as_status and not record["reply"] and event["reply"] not in record.get("shown_tool_replies", []):
                     self.console.appendPlainText(event["reply"])
                 record["reply"] = event["reply"]
             self.console.appendPlainText(f"\n[{task_id}] {event['status'].replace('_', ' ').upper()}: {event['summary']}\n")

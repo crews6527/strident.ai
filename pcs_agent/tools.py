@@ -73,6 +73,64 @@ def schemas(names=None) -> list:
             for name, desc, args in TOOLS if names is None or name in names]
 
 
+# Questions whose answer changes by the minute. A local model cannot see today's weather,
+# news, prices or scores, so asking it is a guess; these go to the web tools directly.
+LIVE_DATA = re.compile(
+    r"\b(?:weather|forecast|temp|temperature|humidity|precipitation|rain(?:ing|fall)?|snow(?:ing|fall)?|"
+    r"news|headlines?|breaking news|"
+    r"stock(?: price)?|share price|market price|exchange rate|"
+    r"price of|cost of|how much (?:is|are|does|do|did)|"
+    r"scores?|who won|game result|match result)\b", re.I)
+LIVE_QUESTION = re.compile(
+    r"^(?:what's|whats|what|how|when|where|who|which|why|is|are|was|were|do|does|did|can|could|"
+    r"will|would|should|any|tell me|show me|give me|get|fetch|check|look up|find|search|read)(?![\w'])", re.I)
+# Writing, teaching and opinion requests mention the same words without needing live data.
+LIVE_NOT_A_LOOKUP = re.compile(
+    r"\b(?:mean|means|meaning|poem|story|essay|slogan|caption|article|blog|listing|email|script|"
+    r"joke|imagine|pretend|hypothetical|explain|describe)\b", re.I)
+WRITING_START = re.compile(
+    r"^(?:write|draft|rewrite|edit|summarize|summarise|explain|describe|translate|create|make|"
+    r"generate|compose|brainstorm|outline|improve|review|critique|reply|respond|suggest|design|plan)\b", re.I)
+POLITE_PREFIX = re.compile(
+    r"^(?:strident(?:\.ai)?[, ]+|please\s+|(?:(?:can|could|would|will) you\s+(?:please\s+)?))", re.I)
+LIVE_LEAD = re.compile(
+    r"^(?:what's|whats|what|how|much|is|are|was|were|do|does|did|can|could|will|would|should|"
+    r"tell me|show me|give me|get|fetch|check|look up|find|search(?: for)?|read|"
+    r"the|a|an|it|current|currently|latest|today's|today|right now)(?![\w'])[\s,:]*", re.I)
+URL_IN_TEXT = re.compile(r"https?://\S+")
+
+
+def live_data_request(text: str):
+    """Route a question that needs current facts to the web tools, not the model.
+
+    Writing and conversation keep their text-only route. A stated URL is read directly
+    instead of searched, so a weather page or news article is fetched as given.
+    """
+    value = str(text).strip()
+    for _ in range(3):
+        cleaned = POLITE_PREFIX.sub("", value).strip()
+        if cleaned == value:
+            break
+        value = cleaned
+    if not value or WRITING_START.match(value) or LIVE_NOT_A_LOOKUP.search(value):
+        return None
+    if not LIVE_DATA.search(value):
+        return None
+    if not (value.endswith("?") or LIVE_QUESTION.match(value)):
+        return None
+    stated = URL_IN_TEXT.search(value)
+    if stated:
+        return "read_web", {"url": stated.group(0).rstrip(".,;:!?)]")}
+    query = value
+    for _ in range(6):
+        shortened = LIVE_LEAD.sub("", query)
+        if shortened == query:
+            break
+        query = shortened
+    query = re.sub(r"\s+", " ", query).strip(" ,;:!?") or value.strip(" ,;:!?")
+    return "search_web", {"query": query[:500]}
+
+
 def direct_command(text: str):
     """Only full, unambiguous matches bypass the model. Never discard trailing tasks."""
     text = re.sub(r"^(?:please|can you(?: please)?|could you(?: please)?|would you(?: please)?)\s+(?=(?:open|launch|run|start|read|check|list|show|help)\b)",
@@ -176,6 +234,9 @@ def direct_command(text: str):
             return "read_web", {"url": value}
         if is_domain(value):
             return "read_web", {"url": "https://" + value}
+    live = live_data_request(text)
+    if live:
+        return live
     match = re.fullmatch(r"(?:open|launch|run|start)\s+(.+)", clean, re.I)
     if match:
         value = match.group(1).strip().strip('"')

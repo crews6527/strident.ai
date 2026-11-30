@@ -1,4 +1,4 @@
-STRIDENT.AI 3.3.13 DESKTOP UPDATE
+STRIDENT.AI 3.3.15 DESKTOP UPDATE
 
 Windows: Install-Strident.cmd, then Launch-Strident.cmd.
 Mac: In Terminal, enter the extracted app folder, then run:
@@ -59,6 +59,13 @@ the card, with no text drawn on it; the gradient card is kept when that service 
 not running, and card art you supplied yourself is never replaced.
 3.3.13: The Website, Write and debug Python and Agent teams pages scroll, so their buttons
 and fields keep their full size instead of being squeezed or cut off in a small window.
+3.3.14: A question that needs current facts ("What is the weather today in Columbia, Missouri?",
+"What's the price of the new iPhone?", "Who won the game?", "Any news?") searches the web and
+shows the titles, snippets and URLs instead of asking the local model; a stated page is read
+directly. Writing and ordinary conversation are unchanged.
+3.3.15: A routed failure prints once as a log line and once as the final status; for example
+"coding_error: ..." followed by "NEEDS ATTENTION: ..." instead of the same sentence three times.
+The tool evidence entry is unchanged.
 
 Releasing: run .\Tag-Strident-Release.ps1 -DryRun first, then .\Tag-Strident-Release.ps1.
 -DryRun reports the commit it would tag without creating or pushing a tag.

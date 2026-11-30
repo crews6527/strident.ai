@@ -241,9 +241,16 @@ def coding_task(action, project, request, config, emit, metrics):
         evidence.append({'tool': tool, **result})
         emit({'kind': 'tool', 'name': tool, 'result': result})
     def finish(ok, summary):
+        # The tool line and the final status already carry the summary; the reply adds only
+        # evidence detail, so a routed failure is not printed two more times.
+        details = []
+        for entry in evidence:
+            text = (entry['summary'] + ('\n' + entry['path'] if entry.get('path') else '')
+                    + ('\n' + entry['output'] if entry.get('output') else ''))
+            if text.strip() and text.strip() != summary.strip() and text not in details:
+                details.append(text)
         return {'status': 'complete' if ok else 'needs_attention', 'summary': summary,
-                'reply': summary + '\n\n' + '\n\n'.join(r['summary'] + ('\n' + r['path'] if r.get('path') else '') + ('\n' + r['output'] if r.get('output') else '') for r in evidence),
-                'evidence': evidence}
+                'reply': '\n\n'.join(details), 'evidence': evidence}
     try:
         status = sandbox_status()
         report('sandbox_status', status)

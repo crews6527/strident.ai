@@ -94,6 +94,30 @@ class RoutingTests(unittest.TestCase):
     def test_search_query(self):
         self.assertEqual(direct_command("Search the web for weather Chicago"), ("search_web", {"query": "weather Chicago"}))
 
+    def test_live_data_questions_use_the_web_search_instead_of_the_model(self):
+        for text, query in (
+                ("What is the weather today in Columbia, Missouri?", "weather today in Columbia, Missouri"),
+                ("Strident what is the temp in columbia, missouri?", "temp in columbia, missouri"),
+                ("Will it rain today in Columbia?", "rain today in Columbia"),
+                ("What's the price of the new iPhone?", "price of the new iPhone"),
+                ("Who won the Chiefs game last night?", "Who won the Chiefs game last night"),
+                ("Any news?", "Any news")):
+            with self.subTest(text=text):
+                self.assertEqual(direct_command(text), ("search_web", {"query": query}))
+
+    def test_live_data_question_reads_a_stated_page(self):
+        self.assertEqual(direct_command("What is the weather on https://wttr.in/Columbia,MO?"),
+                         ("read_web", {"url": "https://wttr.in/Columbia,MO"}))
+
+    def test_writing_conversation_and_app_names_stay_text_only(self):
+        for text in ("Write a weather report for my product", "Draft a news release for my store",
+                     "Explain how temperature affects glue", "Describe the weather in a caption",
+                     "Write a blog post about today's prices", "What does the weather mean for my sales",
+                     "Hello Strident", "How are you?", "What is 2+2?"):
+            with self.subTest(text=text):
+                self.assertIsNone(direct_command(text))
+        self.assertEqual(direct_command("open weather"), ("open_app", {"app": "weather"}))
+
 
 class ToolTests(unittest.TestCase):
     def setUp(self):

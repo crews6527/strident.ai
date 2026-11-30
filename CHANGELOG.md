@@ -6,6 +6,42 @@ and Check-Strident (`diagnose_install.py`) all read that constant. The newest en
 must match it — `tests/test_version.py` fails the build when they disagree — and each
 release is tagged `v<version>` in Git.
 
+## [3.3.15] - 2026-11-30
+
+- A routed failure in the Task Console now prints once as a log line and once as the final status.
+  `coding_task` in `pcs_agent/coding.py` no longer repeats its summary inside the reply (the reply
+  now carries only evidence detail such as a saved path or test output), and the console skips a
+  tool body or reply that is the same sentence it just printed as the `name: summary` line or the
+  `NEEDS ATTENTION:`/`COMPLETE:` line. `sandbox status` on a PC whose Docker engine is not Linux
+  now reads `[id] coding_error: The default Docker engine must be running Linux containers...`
+  followed by `[id] NEEDS ATTENTION: ...` instead of the same sentence three times.
+- The evidence entry is unchanged: `result['evidence']` still holds the `coding_error` result with
+  its `ok` flag and summary, and the task pane still shows it.
+- The build constant, this changelog, the README, START-HERE and the integrity manifest report
+  3.3.15.
+
+## [3.3.14] - 2026-11-30
+
+- A question that needs current facts now searches the web instead of asking the local model.
+  `live_data_request` (`pcs_agent/tools.py`) recognizes weather, forecast, temperature, news,
+  prices and scores in a question and runs `search_web` directly, so "What is the weather today in
+  Columbia, Missouri?", "What's the price of the new iPhone?", "Who won the Chiefs game last
+  night?" and "Any news?" return the retrieved titles, snippets and URLs instead of a guess or a
+  240-second timeout. The route is the same direct plan `Search the web for <topic>` already used,
+  so the log says `Route: direct. Ollama will not be called.`
+- A question that names a page ("What is the weather on https://wttr.in/Columbia,MO?") reads that
+  page with `read_web` instead of searching.
+- Writing, teaching, opinion and conversation requests keep the text-only route: "Write a weather
+  report for my product", "Draft a news release for my store", "Explain how temperature affects
+  glue", "Describe the weather in a caption", "What does the weather mean for my sales" and
+  "How are you?" are unchanged, and "open weather" still launches that name as an app.
+- The evidence is the search provider's own ranking, not a verified forecast: a live search from
+  here for "weather today in Columbia, Missouri" returned the searcher's location instead, while
+  "weather Columbia, Missouri" returned the named city. A question naming a page is the
+  deterministic option, since `read_web` fetches exactly that URL.
+- The build constant, this changelog, the README, START-HERE and the integrity manifest report
+  3.3.14.
+
 ## [3.3.13] - 2026-11-30
 
 - The Website assistant, Write and debug Python projects and Agent teams pages now scroll. Those
