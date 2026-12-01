@@ -1,8 +1,18 @@
-"""Verify or regenerate SHA256SUMS.txt from the tracked source tree.
+"""Verify or regenerate SHA256SUMS.txt against a checkout, or check an installed folder.
 
-    python verify_manifest.py            # report problems, change nothing
-    python verify_manifest.py --write    # regenerate in the committed order, then verify
+    python verify_manifest.py               # report problems, change nothing
+    python verify_manifest.py --write       # regenerate in the committed order, then verify
+    python verify_manifest.py --installed   # check this folder against the manifest, no git
 
+A git checkout is verified against the file list git tracks: a tracked file that is not
+listed, a listed file git does not track, a missing or altered file, and a shipped file that
+is not tracked yet are all errors. An installed copy has no git history, so the same command
+compares the files in the folder with the shipped SHA256SUMS.txt in both directions: every
+listed file must be present and unchanged, and every shipped file present must be listed.
+That mode is detected rather than required, so Verify-Manifest.cmd works unchanged in a
+customer install.
+
+--write rebuilds the manifest from the tracked list, so it is refused in an installed copy.
 The manifest cannot hash itself, so it is excluded. Existing entries keep their committed
 order; a newly tracked file is inserted at its sorted position and a file that is no longer
 tracked is removed and reported. A shipped file that is not tracked yet is an error: it is
@@ -17,8 +27,8 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import os
 import subprocess
-import sys
 from pathlib import Path
 
 import apply_update
@@ -102,9 +112,66 @@ def problems(root, tracked, untracked, entries, required=REQUIRED):
     return found
 
 
+# An installed folder holds things the package does not ship: git history, the virtual
+# environment and caches (all dot folders), plus the app's own working data.
+UNSHIPPED_DIRECTORIES = {'__pycache__', 'workspace'}
+
+
+def present_files(root):
+    """Shipped paths that exist in `root`, sorted, for a folder with no git history."""
+    root = Path(root)
+    found = set()
+    for directory, dirs, files in os.walk(root, followlinks=False):
+        here = Path(directory)
+        dirs[:] = sorted(d for d in dirs
+                         if d not in UNSHIPPED_DIRECTORIES and not d.startswith('.'))
+        for name in files:
+            if name.startswith('.') and here != root:
+                continue  # .gitignore is the only shipped file whose name starts with a dot
+            relative = (here / name).relative_to(root).as_posix()
+            if apply_update.shipped_file(relative):
+                found.add(relative)
+    return sorted(found)
+
+
+def installed_problems(root, entries, required=REQUIRED):
+    """Every reason the shipped manifest would fail its own check in this folder.
+
+    With no git history the manifest is the only record of what the package ships, so the
+    files on disk are compared with it in both directions.
+    """
+    root = Path(root)
+    listed = {name for _, name in entries}
+    found = []
+    for name in sorted(set(present_files(root)) - listed):
+        found.append('present in this folder but not listed: ' + name)
+    for expected, name in entries:
+        path = root / name
+        if not path.is_file():
+            found.append('listed but missing from this folder: ' + name)
+        elif digest(path) != expected:
+            found.append('checksum failed: ' + name)
+    for name in required:
+        if name not in listed:
+            found.append('package is incomplete, missing: ' + name)
+    return found
+
+
 def _git(root, *args):
     return subprocess.run(['git', '-C', str(root), *args], check=True,
                           capture_output=True).stdout.decode('utf-8')
+
+
+def is_checkout(root):
+    """Whether `root` is itself the top level of a git checkout."""
+    try:
+        top = _git(root, 'rev-parse', '--show-toplevel').strip()
+    except (OSError, subprocess.CalledProcessError):
+        return False
+    try:
+        return Path(top).resolve() == Path(root).resolve()
+    except OSError:
+        return False
 
 
 def tracked_files(root):
@@ -157,18 +224,29 @@ def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument('--write', action='store_true',
                         help='regenerate SHA256SUMS.txt in the committed order, then verify it')
+    parser.add_argument('--installed', action='store_true',
+                        help='check this folder against SHA256SUMS.txt without git, as an '
+                             'installed copy does')
     args = parser.parse_args(argv)
     root = Path('.')
+    checkout = not args.installed and is_checkout(root)
 
-    try:
-        tracked = tracked_files(root)
-        untracked = untracked_files(root)
-        committed = committed_order(root)
-    except (OSError, subprocess.CalledProcessError) as exc:
-        print('FAILED: this command needs a git checkout with its full tracked tree. ' + str(exc))
-        return 1
-    except ValueError as exc:
-        print('FAILED: the committed ' + MANIFEST + ' is not usable: ' + str(exc))
+    tracked, untracked, committed = [], [], []
+    if checkout:
+        try:
+            tracked = tracked_files(root)
+            untracked = untracked_files(root)
+            committed = committed_order(root)
+        except (OSError, subprocess.CalledProcessError) as exc:
+            print('FAILED: this git checkout could not list its tracked files. ' + str(exc))
+            return 1
+        except ValueError as exc:
+            print('FAILED: the committed ' + MANIFEST + ' is not usable: ' + str(exc))
+            return 1
+    elif args.write:
+        print('FAILED: --write rebuilds the manifest from the file list git tracks, so it needs')
+        print('the checkout that owns this folder. In an installed copy ' + MANIFEST + ' ships')
+        print('as-is; run "Verify-Manifest.cmd" without arguments to compare the folder with it.')
         return 1
 
     if args.write:
@@ -197,13 +275,27 @@ def main(argv=None):
         print('FAILED: ' + str(exc))
         return 1
 
-    found = problems(root, tracked, untracked, entries)
-    unsigned = [] if args.write else signature_problems(root)
+    if checkout:
+        print('Mode: this is a git checkout, so the tracked file list is the reference.')
+        found = problems(root, tracked, untracked, entries)
+        unsigned = [] if args.write else signature_problems(root)
+        advice = 'Run "Verify-Manifest.cmd --write" to regenerate it.'
+        covered = f'{MANIFEST} covers all {len(entries)} tracked source files.'
+    else:
+        print('Mode: installed copy (no git checkout), so ' + MANIFEST
+              + ' is compared with the files in this folder.')
+        found = installed_problems(root, entries)
+        unsigned = signature_problems(root)
+        advice = ('Re-extract the verified package into a separate folder; your settings and '
+                  'projects are not reset.')
+        covered = f'{MANIFEST} covers all {len(entries)} files in this folder.'
+
     if found:
-        print(MANIFEST + ' does not match the tracked source tree:')
+        print(MANIFEST + ' does not match '
+              + ('the tracked source tree:' if checkout else 'the files in this folder:'))
         for message in found:
             print('  ' + message)
-        print('Run "Verify-Manifest.cmd --write" to regenerate it.')
+        print(advice)
     if unsigned:
         print('This repository ships ' + apply_update.RELEASE_KEY + ', so ' + MANIFEST
               + ' must carry a matching ' + apply_update.SIGNATURE + ':')
@@ -211,7 +303,7 @@ def main(argv=None):
             print('  ' + message)
     if found or unsigned:
         return 1
-    print(f'{MANIFEST} covers all {len(entries)} tracked source files.')
+    print(covered)
     return 0
 
 

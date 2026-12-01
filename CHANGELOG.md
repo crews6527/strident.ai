@@ -6,6 +6,22 @@ and Check-Strident (`diagnose_install.py`) all read that constant. The newest en
 must match it — `tests/test_version.py` fails the build when they disagree — and each
 release is tagged `v<version>` in Git.
 
+## [3.3.18] - 2026-11-30
+
+- `verify_manifest.py` now works in an installed copy. Without a git checkout it reads the shipped
+  `SHA256SUMS.txt` and compares the folder with it in both directions — every listed file must be
+  present and unchanged, and every shipped file present must be listed — so an altered, deleted or
+  added source file is named. `Verify-Manifest.cmd` needed no change, and a customer install no
+  longer has to fall back to `guard_strident.py --integrity`.
+- Git mode is unchanged and still checks the manifest against the tracked file list; it remains the
+  only mode that inspects `git ls-files` or regenerates the manifest. `--write` now explains that it
+  needs the checkout instead of failing generically, and `--installed` forces the folder check
+  inside a checkout.
+- Both modes print the mode used, name every difference, and check `SHA256SUMS.sig` against
+  `release_key.json`.
+- The build constant, this changelog, the README, START-HERE and the integrity manifest report
+  3.3.18.
+
 ## [3.3.17] - 2026-11-30
 
 - The console now has one rule for repeating tool output. `runtime.execute` marks a result whose

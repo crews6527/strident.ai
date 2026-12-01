@@ -117,7 +117,8 @@ embedded credentials is rejected when settings are loaded or saved (see [CONFIG.
 | --- | --- |
 | `Check-Strident.cmd` | `diagnose_install.py`: build, paths, dependencies, configuration and model evidence, including whether the model is resident in VRAM. |
 | `Verify-Idle.cmd` | `verify_idle.py --seconds 30`: confirms idle CPU and no model traffic while the window is open. |
-| `Verify-Manifest.cmd` | `verify_manifest.py`: compares `SHA256SUMS.txt` with the tracked tree. Add `--write` to regenerate it in the committed order; it refuses while a shipped file is still untracked. |
+| `Verify-Manifest.cmd` | `verify_manifest.py`: in a git checkout, compares `SHA256SUMS.txt` with the tracked tree and lists a missing, extra, altered or untracked file; `--write` regenerates it in the committed order and refuses while a shipped file is still untracked. In an installed copy, with no git, it compares the folder with the shipped manifest in both directions and names a file that is missing, altered or added. Both modes check `SHA256SUMS.sig`. |
+| `Launch-Strident.cmd` | `guard_strident.py`: hashes the files `SHA256SUMS.txt` lists, refuses an unexpected Python file, then starts the app in an isolated interpreter. `guard_strident.py --integrity` runs the file check alone, which is why the launcher refuses a changed copy before any dependency loads. |
 | `Live-Test.cmd` | Starts the real server with isolated `.live-test` data for account and preview checks. |
 | `Recover-Strident.cmd` | Rebuilds a broken `.venv` in this folder. Refuses while this copy is running. |
 | `Sign-Release.ps1` | Signs `SHA256SUMS.txt` into `SHA256SUMS.sig` with the owner's private key, or verifies it with `-Verify`. `-CreateKey` makes the key once and writes the public `release_key.json`. |

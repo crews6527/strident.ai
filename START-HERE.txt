@@ -1,4 +1,4 @@
-STRIDENT.AI 3.3.17 DESKTOP UPDATE
+STRIDENT.AI 3.3.18 DESKTOP UPDATE
 
 Windows: Install-Strident.cmd, then Launch-Strident.cmd.
 Mac: In Terminal, enter the extracted app folder, then run:
@@ -72,6 +72,7 @@ evidence entries are unchanged. Search results still print their titles, snippet
 3.3.17: The console prints a reply only when it is answer text, never when it restates tool output,
 so a multi-step direct command prints its tool lines and final status once each. Task detail stays
 in the task pane, and the evidence entries are unchanged.
+3.3.18: Verify-Manifest.cmd works in an installed copy without git: it checks every file in the
 folder against SHA256SUMS.txt and names one that was changed, deleted or added. The launch guard
 still checks those hashes before the app starts.
 "weather today in Columbia, Missouri" answers for that place instead of another city. A web search
