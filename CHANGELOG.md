@@ -6,6 +6,25 @@ and Check-Strident (`diagnose_install.py`) all read that constant. The newest en
 must match it — `tests/test_version.py` fails the build when they disagree — and each
 release is tagged `v<version>` in Git.
 
+## [3.3.20] - 2026-11-30
+
+- `Apply-Strident-Update.cmd` no longer runs the full suite and the model diagnostic after
+  copying. `apply_update.verify` installs the pinned dependencies, runs
+  `guard_strident.py --integrity`, an import smoke test of `main` and the agent modules, and one
+  headless direct command (`System health`) against temporary data with
+  `QT_QPA_PLATFORM=offscreen`. The full suite (`verify_app.py`) stays in the installer and in CI,
+  and `Check-Strident.cmd` still reports the model on the machine that has it.
+- The updater offers to close a running Strident instead of only refusing. `check_not_running`
+  lists the app and diagnostic processes opened from the folder with their PIDs, warns that
+  unsaved work is lost, and asks `Close it and continue the update? [y/N]`; on yes it terminates
+  them, kills survivors after a ten-second wait, re-checks, then backs up and copies. The prompt
+  appears only where a console can answer it, so CI and a redirected stdin stop with the PIDs
+  instead. The launch guard's child process now counts as the running app, because
+  `Launch-Strident.cmd` starts the window through `guard_strident.py --child` rather than
+  `main.py`.
+- The build constant, this changelog, the README, START-HERE and the integrity manifest report
+  3.3.20.
+
 ## [3.3.19] - 2026-11-30
 
 - A weather question now goes to a weather endpoint that geocodes the place, not to a search

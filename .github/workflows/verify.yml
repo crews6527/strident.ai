@@ -256,7 +256,7 @@ jobs:
           & cmd.exe /c $runner
           $output = Get-Content -LiteralPath $log -Raw
           Write-Host $output
-          if ($output -notmatch 'Source, installed tests and offline routing checks passed') {
+          if ($output -notmatch 'file integrity, imports and one direct command passed') {
             throw 'Apply-Strident-Update.cmd did not report a successful update, so its verification failed.'
           }
 
@@ -307,13 +307,14 @@ jobs:
           $keep = Get-Content -LiteralPath (Join-Path $work 'personal-hashes.json') -Raw | ConvertFrom-Json
           $oldManifest = (Get-Content -LiteralPath (Join-Path $work 'old-manifest.txt') -Raw).Trim()
 
-          # A package whose own verify_app.py fails: the real verify() fails after the copy.
+          # A package whose copied runtime cannot be imported: the real verify() fails after the copy,
+          # because the import smoke test loads these modules and the manifest still hashes the file.
           robocopy $package $broken /E /XD .git .venv /NFL /NDL /NJH /NJS | Out-Null
           if ($LASTEXITCODE -ge 8) { throw "robocopy into the failing package failed: $LASTEXITCODE" }
-          Set-Content -LiteralPath (Join-Path $broken 'verify_app.py') -Value 'raise SystemExit("simulated verification failure")' -Encoding ASCII
-          $hash = (Get-FileHash -LiteralPath (Join-Path $broken 'verify_app.py') -Algorithm SHA256).Hash.ToLower()
+          Set-Content -LiteralPath (Join-Path $broken 'pcs_agent\runtime.py') -Value 'raise SystemExit("simulated import failure")' -Encoding ASCII
+          $hash = (Get-FileHash -LiteralPath (Join-Path $broken 'pcs_agent\runtime.py') -Algorithm SHA256).Hash.ToLower()
           $manifest = Join-Path $broken 'SHA256SUMS.txt'
-          $lines = @(Get-Content -LiteralPath $manifest | ForEach-Object { if ($_ -match '  verify_app\.py$') { $hash + '  verify_app.py' } else { $_ } })
+          $lines = @(Get-Content -LiteralPath $manifest | ForEach-Object { if ($_ -match '  pcs_agent/runtime\.py$') { $hash + '  pcs_agent/runtime.py' } else { $_ } })
           # Change one pin too, so the rollback has to put a real dependency version back.
           $requirements = Join-Path $broken 'requirements.txt'
           (Get-Content -LiteralPath $requirements) -replace '^pyaes==.+$', 'pyaes==1.6.0' | Set-Content -LiteralPath $requirements -Encoding ASCII

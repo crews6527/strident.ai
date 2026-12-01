@@ -187,18 +187,93 @@ def validate_target(target, files, source=SOURCE):
     return target
 
 
-def check_not_running(target):
-    code = '''import pathlib, psutil, sys
-root=pathlib.Path(sys.argv[1]).resolve()
-for p in psutil.process_iter():
+# The launch guard starts the window in a child process, so guard_strident.py counts as the app.
+RUNNING_PROCESSES = '''import json, pathlib, psutil, sys
+root = pathlib.Path(sys.argv[1]).resolve()
+names = {'main.py', 'guard_strident.py', 'live_preview.py', 'enable_phone.py', 'verify_idle.py',
+         'diagnose_ollama.py', 'diagnose_install.py', 'configure_fast_writing.py'}
+found = []
+for process in psutil.process_iter():
     try:
-        args=p.cmdline()
-        if not any(pathlib.Path(a).name.lower() in {'main.py','live_preview.py','enable_phone.py','verify_idle.py','diagnose_ollama.py','diagnose_install.py','configure_fast_writing.py'} for a in args): continue
-        if pathlib.Path(p.cwd()).resolve()==root or any(str(root).casefold() in a.casefold() for a in args):
-            raise SystemExit('Close Strident and its diagnostics in this folder first. PID '+str(p.pid))
-    except (psutil.NoSuchProcess,psutil.AccessDenied,psutil.ZombieProcess): pass
+        args = process.cmdline()
+        if not any(pathlib.Path(arg).name.lower() in names for arg in args):
+            continue
+        if pathlib.Path(process.cwd()).resolve() == root or any(str(root).casefold() in arg.casefold() for arg in args):
+            found.append({'pid': process.pid, 'command': ' '.join(args)[:200]})
+    except (psutil.NoSuchProcess, psutil.AccessDenied, psutil.ZombieProcess):
+        pass
+print(json.dumps(found))
 '''
-    subprocess.run([str(interpreter(target)), '-c', code, str(target)], check=True, timeout=15)
+CLOSE_PROCESSES = '''import json, psutil, sys
+processes = []
+for pid in json.loads(sys.argv[1]):
+    try: processes.append(psutil.Process(pid))
+    except (psutil.NoSuchProcess, psutil.AccessDenied): pass
+for process in processes:
+    try: process.terminate()
+    except (psutil.NoSuchProcess, psutil.AccessDenied): pass
+_, alive = psutil.wait_procs(processes, timeout=10)
+for process in alive:
+    try: process.kill()
+    except (psutil.NoSuchProcess, psutil.AccessDenied): pass
+_, alive = psutil.wait_procs(alive, timeout=5)
+print(json.dumps([process.pid for process in alive]))
+'''
+
+
+def running_processes(target):
+    """Strident and its diagnostics processes opened from this folder."""
+    result = subprocess.run([str(interpreter(target)), '-c', RUNNING_PROCESSES, str(Path(target).resolve())],
+                            capture_output=True, text=True, timeout=30)
+    if result.returncode != 0:
+        raise RuntimeError('Could not check whether Strident is running: '
+                           + (result.stderr.strip() or result.stdout.strip()))
+    try:
+        found = json.loads(result.stdout.strip() or '[]')
+    except ValueError as exc:
+        raise RuntimeError('The running-process check returned an unusable answer: '
+                           + result.stdout.strip()[:300]) from exc
+    return [item for item in found if isinstance(item, dict) and item.get('pid')]
+
+
+def close_processes(target, pids):
+    """Terminate these processes, then kill survivors. Returns the PIDs still running."""
+    result = subprocess.run([str(interpreter(target)), '-c', CLOSE_PROCESSES,
+                             json.dumps([int(pid) for pid in pids])],
+                            capture_output=True, text=True, timeout=60)
+    if result.returncode != 0:
+        raise RuntimeError('Could not close Strident: ' + (result.stderr.strip() or result.stdout.strip()))
+    try:
+        return [int(pid) for pid in json.loads(result.stdout.strip() or '[]')]
+    except (ValueError, TypeError) as exc:
+        raise RuntimeError('The close request returned an unusable answer: '
+                           + result.stdout.strip()[:300]) from exc
+
+
+def check_not_running(target, ask=input, interactive=None):
+    """Stop if this folder's app is open, after offering to close it.
+
+    Closing is only offered where a console can answer the prompt; a scripted update
+    (--source or --target, CI, a redirected stdin) stops with the message instead.
+    """
+    interactive = sys.stdin.isatty() if interactive is None else interactive
+    running = running_processes(target)
+    if not running:
+        return
+    pids = [int(item['pid']) for item in running]
+    if interactive:
+        print('Strident is open from this folder:', flush=True)
+        for item in running:
+            print('  PID ' + str(item['pid']) + '  ' + str(item.get('command', ''))[:160], flush=True)
+        print('Unsaved work in that window is lost if it is closed now.', flush=True)
+        if str(ask('Close it and continue the update? [y/N] ')).strip().casefold() in {'y', 'yes'}:
+            left = close_processes(target, pids)
+            if not left and not running_processes(target):
+                print('Strident closed; continuing with the backup and copy.', flush=True)
+                return
+            print('PID ' + ', '.join(str(pid) for pid in left or pids) + ' did not close.', flush=True)
+    raise RuntimeError('Close Strident and its diagnostics in this folder first (PID '
+                       + ', '.join(str(pid) for pid in pids) + '), then run this update again.')
 
 
 def installed_updater(target):
@@ -265,13 +340,54 @@ def restore_dependencies(python, versions):
     return installed_versions(python, wanted) == wanted
 
 
+# Headless post-copy checks, run by the installed interpreter. The full suite and the model
+# diagnostic stay in CI and in Check-Strident.cmd; an update checks what a copy can break.
+SMOKE_IMPORTS = '''import pathlib, sys
+sys.path.insert(0, str(pathlib.Path(sys.argv[1]).resolve()))
+import main
+import pcs_agent.coding
+import pcs_agent.compliance
+import pcs_agent.runtime
+import pcs_agent.server
+import pcs_agent.store
+import pcs_agent.tools
+import pcs_agent.ui
+print("Imported main and the agent modules.")
+'''
+DIRECT_COMMAND = '''import pathlib, sys, tempfile
+sys.path.insert(0, str(pathlib.Path(sys.argv[1]).resolve()))
+with tempfile.TemporaryDirectory() as data:
+    from pcs_agent.config import validate
+    from pcs_agent.runtime import execute
+    config = validate({"data_dir": data, "workspace": data, "model": ""})
+    result = execute("System health", config, "", [], lambda event: None)
+    assert result["status"] == "complete", result.get("summary")
+    evidence = result.get("evidence") or [{}]
+    assert evidence[0].get("tool") == "system_health", "the direct command did not run its tool"
+print("Direct command completed: System health")
+'''
+
+
+def headless_environment():
+    """No display and no Python or Qt overrides from this shell."""
+    return {**trusted_environment(), 'QT_QPA_PLATFORM': 'offscreen'}
+
+
 def verify(target):
+    """Install the new pins, then check files, imports and one direct command.
+
+    The full test suite runs in CI and in the installer; repeating it here made an update
+    slow and still could not answer the user's model, so the update checks the copy instead.
+    """
     python = str(interpreter(target))
     subprocess.run([python, '-c', 'import sys; assert sys.version_info[:2] == (3,12), "Python 3.12 is required"'], cwd=target, check=True, timeout=10)
     subprocess.run([python, '-m', 'pip', 'install', '-r', 'requirements.txt'], cwd=target, check=True, timeout=300)
     subprocess.run([python, '-m', 'pip', 'check'], cwd=target, check=True, timeout=30)
-    subprocess.run([python, 'verify_app.py'], cwd=target, check=True, timeout=180)
-    subprocess.run([python, 'diagnose_install.py', '--offline', '--output', str(target / 'backups/update-verification.json')], cwd=target, check=True, timeout=30)
+    subprocess.run([python, '-I', 'guard_strident.py', '--integrity'], cwd=target, check=True, timeout=60)
+    subprocess.run([python, '-I', '-c', SMOKE_IMPORTS, str(target)], cwd=target, check=True, timeout=60,
+                   env=headless_environment())
+    subprocess.run([python, '-I', '-c', DIRECT_COMMAND, str(target)], cwd=target, check=True, timeout=120,
+                   env=headless_environment())
 
 
 def install(source, target, files, verifier=verify):
@@ -368,7 +484,7 @@ def main():
                 return delegate_update(target, source)
         check_not_running(target)
         backup = install(source, target, files)
-        print('Source, installed tests and offline routing checks passed. Backup: ' + str(backup), flush=True)
+        print('Source copied; file integrity, imports and one direct command passed. Backup: ' + str(backup), flush=True)
         print('Launch this folder: ' + str(target / 'Launch-Strident.cmd'), flush=True)
         print('Confirm Strident.AI ' + __version__ + ' in the title. Enter Check compliance. The logs must say Route: compliance checks.', flush=True)
         print('For the separate model problem, run Check-Strident.cmd in this installed folder and retain Strident_Diagnostics.json.', flush=True)

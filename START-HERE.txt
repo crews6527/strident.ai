@@ -1,4 +1,4 @@
-STRIDENT.AI 3.3.19 DESKTOP UPDATE
+STRIDENT.AI 3.3.20 DESKTOP UPDATE
 
 Windows: Install-Strident.cmd, then Launch-Strident.cmd.
 Mac: In Terminal, enter the extracted app folder, then run:
@@ -78,6 +78,7 @@ still checks those hashes before the app starts.
 3.3.19: A weather question goes to a weather endpoint that geocodes the place and names it back, so
 "weather today in Columbia, Missouri" answers for that place instead of another city. A web search
 with no usable results says so plainly and stops instead of letting the model guess.
+3.3.20: An update checks the copied files, imports and one direct command instead of running the
 whole test suite, and it offers to close a running Strident before it copies.
 computer's clock and a calculator, with no model call and no web search.
 

@@ -6,11 +6,13 @@ from pathlib import Path
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 from unittest.mock import patch, Mock
 
-from apply_update import (install, installed_versions, manifest_files, restore_dependencies,
-                          source_path_allowed, validate_target)
+from apply_update import (check_not_running, install, installed_versions, manifest_files,
+                          restore_dependencies, running_processes, source_path_allowed,
+                          validate_target, verify)
 from diagnose_install import installation_report, collect_model_evidence
 from pcs_agent.config import validate
 
@@ -139,6 +141,67 @@ class InstallationTests(unittest.TestCase):
         self.assertEqual((self.target/'main.py').read_bytes(),original)
         self.assertFalse((self.target/'pcs_agent/compliance.py').exists())
         self.assertTrue(list((self.target/'backups').glob('*/restore-index.json')))
+
+    def test_post_copy_checks_are_integrity_imports_and_one_direct_command(self):
+        calls = []
+        def run(args, **kwargs):
+            calls.append((' '.join(str(a) for a in args), kwargs.get('env')))
+            return subprocess.CompletedProcess(args, 0, 'Verified application files: 147', '')
+        with patch('apply_update.subprocess.run', side_effect=run), \
+             patch('apply_update.interpreter', return_value=Path('/installed/python')):
+            verify(self.target)
+        commands = [command for command, _ in calls]
+        self.assertTrue(any('guard_strident.py --integrity' in command for command in commands))
+        self.assertTrue(any('import pcs_agent.runtime' in command for command in commands))
+        self.assertTrue(any('System health' in command for command in commands))
+        self.assertFalse(any('verify_app.py' in command for command in commands))
+        self.assertFalse(any('diagnose_install.py' in command for command in commands))
+        headless = [env for command, env in calls
+                    if 'import pcs_agent.runtime' in command or 'System health' in command]
+        self.assertEqual(len(headless), 2)
+        for env in headless:
+            self.assertEqual(env['QT_QPA_PLATFORM'], 'offscreen')
+            self.assertEqual([name for name in env if name.upper().startswith(('PYTHON', 'QT_'))],
+                             ['QT_QPA_PLATFORM'])
+
+    def test_running_app_is_closed_only_after_agreement(self):
+        with patch('apply_update.running_processes',
+                   side_effect=[[{'pid': 41, 'command': 'guard_strident.py --child'}], []]), \
+             patch('apply_update.close_processes', return_value=[]) as close, \
+             redirect_stdout(io.StringIO()) as output:
+            check_not_running(self.target, ask=lambda prompt: 'y', interactive=True)
+        close.assert_called_once_with(self.target, [41])
+        self.assertIn('PID 41', output.getvalue())
+        self.assertIn('Unsaved work', output.getvalue())
+
+    def test_running_app_is_not_closed_without_agreement(self):
+        with patch('apply_update.running_processes', return_value=[{'pid': 41, 'command': 'main.py'}]), \
+             patch('apply_update.close_processes') as close:
+            with self.assertRaisesRegex(RuntimeError, 'PID 41'):
+                check_not_running(self.target, ask=lambda prompt: '', interactive=True)
+        close.assert_not_called()
+
+    def test_scripted_update_stops_instead_of_prompting(self):
+        with patch('apply_update.running_processes', return_value=[{'pid': 41, 'command': 'main.py'}]), \
+             patch('apply_update.close_processes') as close:
+            with self.assertRaisesRegex(RuntimeError, 'Close Strident'):
+                check_not_running(self.target, ask=lambda prompt: self.fail('prompted'), interactive=False)
+        close.assert_not_called()
+
+    def test_the_launch_guard_child_counts_as_a_running_app(self):
+        (self.target / 'guard_strident.py').write_text('import time\ntime.sleep(20)\n', encoding='utf-8')
+        child = subprocess.Popen([sys.executable, str(self.target / 'guard_strident.py'), '--child'],
+                                 cwd=self.target)
+        self.addCleanup(child.wait)
+        self.addCleanup(child.kill)
+        found = []
+        with patch('apply_update.interpreter', return_value=Path(sys.executable)):
+            for _ in range(10):
+                found = running_processes(self.target)
+                if any(item['pid'] == child.pid for item in found):
+                    break
+                time.sleep(0.2)
+        self.assertIn(child.pid, [item['pid'] for item in found])
 
     def test_new_source_folder_cannot_be_mistaken_for_existing_installation(self):
         with self.assertRaisesRegex(ValueError,'extracted update'): validate_target(self.source,self.files,self.source)

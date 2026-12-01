@@ -124,7 +124,7 @@ embedded credentials is rejected when settings are loaded or saved (see [CONFIG.
 | `Sign-Release.ps1` | Signs `SHA256SUMS.txt` into `SHA256SUMS.sig` with the owner's private key, or verifies it with `-Verify`. `-CreateKey` makes the key once and writes the public `release_key.json`. |
 | `Tag-Strident-Release.ps1` | Creates and pushes the annotated release tag at the commit that reports the version. Refuses an unsigned commit once the repository ships a key, and records the signature result in the tag message; `-DryRun` and `-VerifySignature` tag nothing. |
 | `tests\tag_signature_smoke.ps1` | Shows the tag script refusing an unsigned or stale manifest. Builds a scratch repository; creates no tag and pushes nothing. |
-| `Apply-Strident-Update.cmd` | Updates an installed copy from a separately extracted package, with backup and rollback. Removes source files the new manifest no longer lists; the backup holds them. A rollback also reinstalls the dependency versions the installation had before the update. |
+| `Apply-Strident-Update.cmd` | Updates an installed copy from a separately extracted package, with backup and rollback. Offers to close a Strident that is still open from that folder. After the copy it checks the dependency pins, `guard_strident.py --integrity`, that `main` and the agent modules import headlessly, and one direct command against temporary data; the full suite runs in the installer and CI. Removes source files the new manifest no longer lists; the backup holds them. A rollback also reinstalls the dependency versions the installation had before the update. |
 
 The automated suite runs from the package folder:
 
