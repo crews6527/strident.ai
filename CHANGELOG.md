@@ -6,6 +6,24 @@ and Check-Strident (`diagnose_install.py`) all read that constant. The newest en
 must match it — `tests/test_version.py` fails the build when they disagree — and each
 release is tagged `v<version>` in Git.
 
+## [3.3.27] - 2026-12-01
+
+- A marketing-content request that names your website is answered from the site and your saved
+  product records. A request such as `write marketing content for my website`, `create a launch post
+  for my site` or `write sales copy for https://…` starts with a writing verb and a marketing term,
+  so it took the text-only model route with no site facts; a model given nothing to read called the
+  live site inactive. `marketing_site_request` in `pcs_agent/content.py` now recognises that request
+  and returns the website it names — an explicit URL, a bare domain, or the Website URL in Settings —
+  and `runtime.execute` fetches that page with `website_audit` and reads the saved records with
+  `store_products` before any text is written. The writing prompt receives the page title,
+  description, source findings and page text plus each product's title, description and checkout
+  link, and is told the page answered, not to claim the site is inactive, unavailable or empty, and
+  not to invent products, prices, benefits or links. A page that cannot be read stops the task with
+  the check's own message and writes nothing. `write website copy for the homepage` names no site
+  and keeps its text-only route, as do the app's own internal writing prompts.
+- The build constant, this changelog, the README, START-HERE and the integrity manifest report
+  3.3.27.
+
 ## [3.3.26] - 2026-12-01
 
 - A weather question drops a trailing wake word from the place. `clean_place` in

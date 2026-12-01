@@ -1,4 +1,4 @@
-# Verification: 3.3.26
+# Verification: 3.3.27
 
 Checks run December 1, 2026 (UTC) on Linux with CPython 3.12. Qt loaded offscreen here from a venv
 built from `requirements.txt`, with its system libraries extracted into a local directory, so the
@@ -6,11 +6,26 @@ GUI tests in `tests/test_ui.py` executed and the page sizes below were measured;
 Windows desktop, a real Ollama generation, the Tailscale phone path and the release tag itself were
 not exercised, and each is listed under [Not verified](#not-verified-here). Records for earlier
 builds are in [verification history](history/verification.md) and are not evidence for this
-release; the 3.3.15–3.3.25 checks listed below were re-run unchanged by the full suite on this
+release; the 3.3.15–3.3.26 checks listed below were re-run unchanged by the full suite on this
 tree.
 
 ## What changed in this release
 
+- (3.3.27) A marketing-content request that names the owner's website is grounded in the page and
+  the saved product records. `marketing_site_request` returns the named site for `write marketing
+  content for my website`, `create a launch post for my site` and `write sales copy for
+  https://example.com/shop` (measured with a direct call: the configured Website URL, the configured
+  URL, and the URL in the request respectively), and returns `None` for `write website copy for the
+  homepage` and for the app's own internal writing prompts. `runtime.execute` then runs
+  `website_audit` and `store_products` before `_execute` writes anything; the tests stub both tools
+  and the model, and assert that the writing prompt carries the page text, product title and the
+  instruction not to claim the site is inactive. With a stub model that must not run
+  (`side_effect=AssertionError`) and a failed `website_audit` (`HTTP 403`), the task ends
+  `needs_attention` with `no marketing content was written` and the check's own message, so no text
+  is produced from memory. Covered by
+  `tests.test_core.RoutingTests.test_marketing_content_request_naming_my_website_collects_site_facts`,
+  `tests.test_repair.ModelRoutingTests.test_marketing_request_naming_my_website_is_grounded_in_site_and_product_facts`
+  and `test_marketing_request_is_not_written_when_the_site_cannot_be_read`.
 - (3.3.26) A weather question drops a trailing wake word from the place. `clean_place` removed a
   leading `Strident`/`Strident.AI` through `POLITE_PREFIX` but kept one at the end, so `what is the
   current temp in columbia, missouri strident?` asked `wttr.in` for `columbia, missouri strident`,

@@ -6,6 +6,7 @@ import unittest
 import urllib.error
 from unittest.mock import Mock, patch
 from pcs_agent.config import load, save, validate
+from pcs_agent.content import marketing_site_request
 from pcs_agent.tools import ToolRunner, direct_command, live_data_request, PageText
 from pcs_agent.runtime import execute
 from inspect_directory import inventory, report
@@ -147,6 +148,24 @@ class RoutingTests(unittest.TestCase):
                 ("What is the temperature in Strident?", "")):
             with self.subTest(text=text):
                 self.assertEqual(direct_command(text), ("weather", {"place": place}))
+
+    def test_marketing_content_request_naming_my_website_collects_site_facts(self):
+        site = "https://promptcopystudio.42web.io"
+        for text, url in (
+                ("Write marketing content for my website", site),
+                ("Create a launch post for my site", site),
+                ("Write sales copy for https://example.com/shop", "https://example.com/shop"),
+                ("Write marketing copy for promptcopystudio.42web.io", site)):
+            with self.subTest(text=text):
+                self.assertEqual(marketing_site_request(text, site), url)
+        for text in ("Write website copy for the homepage",
+                     "Write a product description for my PDF guide",
+                     "Tell me a story about my website",
+                     "Write the marketing content the user asked for, using only these facts"):
+            with self.subTest(text=text):
+                self.assertIsNone(marketing_site_request(text, site))
+        # Names the owner's site but no website URL is configured: reported, not written from memory.
+        self.assertEqual(marketing_site_request("Write marketing content for my website", ""), "")
 
     def test_live_data_question_reads_a_stated_page(self):
         self.assertEqual(direct_command("What is the weather on https://wttr.in/Columbia,MO?"),

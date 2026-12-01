@@ -346,6 +346,56 @@ class ModelRoutingTests(unittest.TestCase):
         self.assertEqual(fake.chat.call_args.args[1], [])
         self.assertEqual(result["status"], "complete")
 
+    def test_marketing_request_naming_my_website_is_grounded_in_site_and_product_facts(self):
+        fake = Mock()
+        fake.inspect.return_value = {"models": [{"name": "qwen3.5:2b", "digest": "digest-1"}]}
+        fake.json.return_value = {"capabilities": ["completion"]}
+        fake.chat.return_value = {"role": "assistant", "content": "Grounded marketing copy."}
+        site = {"ok": True, "summary": "Website source checked: 1 finding(s).",
+                "url": "https://promptcopystudio.42web.io/", "checked_utc": "2026-12-01T12:00:00Z",
+                "title": "Prompt Copy Studio", "description": "Prompt packs for writers.",
+                "issues": ["Meta description is missing."],
+                "text": "Prompt Copy Studio sells prompt packs for small teams."}
+        products = {"ok": True, "summary": "1 local product records.",
+                    "products": [{"id": "guide-1", "title": "Prompt Guide",
+                                  "description": "A practical guide.",
+                                  "checkout_url": "https://example.com/guide"}]}
+        with tempfile.TemporaryDirectory() as folder, \
+                patch("pcs_agent.runtime.Ollama", return_value=fake), \
+                patch("pcs_agent.tools.ToolRunner.website_audit", return_value=site) as audit, \
+                patch("pcs_agent.tools.ToolRunner.store_products", return_value=products) as saved:
+            result = execute("Write marketing content for my website",
+                             validate({"model": "qwen3.5:2b", "data_dir": folder}), "", [],
+                             lambda event: None)
+        audit.assert_called_once_with(url=validate({})["store_url"])
+        self.assertTrue(saved.called)
+        prompt = next(message["content"] for message in fake.chat.call_args.args[0]
+                      if "Reference facts" in message.get("content", ""))
+        self.assertIn("Prompt Copy Studio sells prompt packs for small teams.", prompt)
+        self.assertIn("Prompt Guide", prompt)
+        self.assertIn("do not claim it is inactive, unavailable, empty or not launched", prompt)
+        self.assertEqual(result["status"], "complete")
+        self.assertEqual(result["reply"], "Grounded marketing copy.")
+        self.assertEqual(result["summary"],
+                         "Marketing content written from the collected website and product facts.")
+        self.assertEqual([entry["tool"] for entry in result["evidence"]],
+                         ["website_audit", "store_products"])
+        self.assertEqual(result["metrics"]["route"], "checked marketing content")
+
+    def test_marketing_request_is_not_written_when_the_site_cannot_be_read(self):
+        failed = {"ok": False, "summary": "Website returned HTTP 403. Open the site in your browser to check hosting access."}
+        with tempfile.TemporaryDirectory() as folder, \
+                patch("pcs_agent.runtime.Ollama", side_effect=AssertionError("model must not run")), \
+                patch("pcs_agent.tools.ToolRunner.website_audit", return_value=failed), \
+                patch("pcs_agent.tools.ToolRunner.store_products", return_value={"ok": True, "products": []}):
+            result = execute("Write marketing content for my website",
+                             validate({"model": "qwen3.5:2b", "data_dir": folder}), "", [],
+                             lambda event: None)
+        self.assertEqual(result["status"], "needs_attention")
+        self.assertIn("no marketing content was written", result["summary"])
+        self.assertIn("HTTP 403", result["summary"])
+        self.assertEqual(result["evidence"][0]["tool"], "website_audit")
+
     def test_draft_listing_request_offers_the_draft_tool(self):
         _, fake = self.run_command("Create a draft listing for guide-1")
         offered = {schema["function"]["name"] for schema in fake.chat.call_args.args[1]}

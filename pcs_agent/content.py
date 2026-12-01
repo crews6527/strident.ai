@@ -72,6 +72,59 @@ YOUTUBE_PROMPT = (
 )
 
 
+# A marketing-content request that names the owner's own website is answered from the
+# fetched page and the saved product records, not from the model's memory of the brand.
+MARKETING_WRITE = re.compile(
+    r"^(?:write|draft|create|make|generate|compose|produce|develop|design|plan|brainstorm|"
+    r"prepare|improve|rewrite|revise|edit)\b", re.I)
+MARKETING_CONTENT = re.compile(
+    r"\b(?:marketing|promotional|promotion|promo|advertising|ads?|campaign|launch|landing|"
+    r"home ?page|sales page|copy|content|blurb|pitch|social(?: media)?|instagram|youtube|"
+    r"email|posts?|captions?|descriptions?|pages?|brochure|flyer)\b", re.I)
+OWN_SITE = re.compile(r"\b(?:my|our) (?:website|web ?site|site|store|storefront|shop|web ?page)\b", re.I)
+URL_TEXT = re.compile(r"https?://[^\s<>\"']+", re.I)
+BARE_DOMAIN = re.compile(r"(?<![\w@.-])(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,24}(?![\w-])", re.I)
+# Prompts this module and the runtime build for their own writing steps; they quote a URL or
+# the word "page" and must not be treated as a new marketing request.
+MARKETING_SITE_SENTINELS = (
+    "write the marketing content the user asked for",
+    "write a short product listing using only these",
+    "write practical website improvements using only this",
+)
+
+
+def _named_site(text, configured):
+    """The website a request names: an explicit URL, the configured site, or a bare domain."""
+    found = URL_TEXT.search(text)
+    if found:
+        return found.group(0).rstrip(".,;:!?)]}")
+    host = urllib.parse.urlsplit(configured).hostname if configured else ""
+    if host and re.search(r"(?<![\w@.-])" + re.escape(host) + r"(?![\w-])", text, re.I):
+        return configured
+    found = BARE_DOMAIN.search(text)
+    return "https://" + found.group(0) if found else ""
+
+
+def marketing_site_request(command, store_url=""):
+    """The website to ground a marketing-content request for the owner's own site, or None.
+
+    "Write website copy for the homepage" names no site and stays text-only. "Write marketing
+    content for my website" returns the configured site so the page and the saved product
+    records are read before any text is written; an empty string means the request names the
+    owner's site but no website URL is configured.
+    """
+    text = str(command or "").strip()
+    if not text or text.casefold().startswith(MARKETING_SITE_SENTINELS):
+        return None
+    if not MARKETING_WRITE.match(text) or not MARKETING_CONTENT.search(text):
+        return None
+    configured = str(store_url or "").strip()
+    named = _named_site(text, configured)
+    if named:
+        return named
+    return configured if OWN_SITE.search(text) else None
+
+
 def sentences(text, limit=3):
     """The first few whole sentences of a description, whitespace collapsed."""
     clean = " ".join(str(text or "").split())
