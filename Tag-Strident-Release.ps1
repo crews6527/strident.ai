@@ -9,9 +9,10 @@
 
       1. reads the version from pcs_agent/__init__.py;
       2. resolves the release commit from the version itself: an existing vX.Y.Z tag
-         whose build reports that version, otherwise the commit that set
-         __version__ = "X.Y.Z". A later documentation commit on the branch tip does
-         not have to be passed by hand;
+         whose build reports that version, otherwise the newest commit that reports
+         __version__ = "X.Y.Z" and carries a matching SHA256SUMS.sig. A later signed
+         commit on the branch tip does not have to be passed by hand, and the commit
+         that only set the version is not chosen once a release key exists;
       3. refuses to tag a commit whose pcs_agent/__init__.py reports a different version;
       4. creates the annotated tag vX.Y.Z at that commit only when it is missing;
       5. pushes just that tag ref to the remote; and
@@ -19,6 +20,11 @@
 
     A commit carrying release_key.json must also carry a matching SHA256SUMS.sig, or the
     script refuses to tag it. The signature result is recorded in the annotated tag message.
+    Once release_key.json ships in this checkout, resolution requires a matching signature:
+    if no commit for the version has one, the script stops and names the commit that reports
+    the version without a usable signature, instead of tagging an unsigned commit. Before
+    the first release key exists there is nothing to verify, so the commit that set
+    __version__ is tagged and recorded as unsigned.
 
     Re-running is safe. An existing local tag is accepted only when it already points
     at the release commit, and a tag already published at that commit is not pushed
@@ -30,8 +36,9 @@
 
 .PARAMETER Commit
     Commit the tag must point at, for example c0a782b. Defaults to the release commit
-    of the current version: the commit that set __version__, or the commit an existing
-    vX.Y.Z tag already points at.
+    of the current version: the commit an existing vX.Y.Z tag already points at,
+    otherwise the newest commit that reports the version and carries a matching
+    release signature, or, before a release key ships, the commit that set __version__.
 
 .PARAMETER Remote
     Git remote that receives the tag. Defaults to origin.
@@ -93,8 +100,11 @@ function Get-BuildVersionText {
     return ($text -join "`n")
 }
 
+$script:ResolutionProblem = ''
+
 function Find-ReleaseCommit {
     param([string]$Tag, [string]$Version)
+    $script:ResolutionProblem = ''
     $pattern = '__version__\s*=\s*"' + [regex]::Escape($Version) + '"'
 
     # An existing tag at a matching build is the release commit by definition.
@@ -105,17 +115,38 @@ function Find-ReleaseCommit {
         if ($taggedText -and $taggedText -match $pattern) { return $taggedSha }
     }
 
-    # Otherwise tag the commit that introduced this version, not a later one.
-    $history = @(& git log --format=%H -- 'pcs_agent/__init__.py' 2>$null)
+    # Otherwise prefer the newest commit that reports this version and carries a matching
+    # signature. Commits that touch the version or the key files are the candidates: a signed
+    # release commit can change nothing but release_key.json, SHA256SUMS.txt and SHA256SUMS.sig.
+    $history = @(& git log --format=%H -- 'pcs_agent/__init__.py' 'release_key.json' 'SHA256SUMS.sig' 2>$null)
+    $setVersion = $null
+    $reasons = @()
     foreach ($candidate in $history) {
         $sha = $candidate.Trim()
         if (-not $sha) { continue }
         $text = Get-BuildVersionText $sha
         if (-not $text -or $text -notmatch $pattern) { continue }
-        $parentText = Get-BuildVersionText ($sha + '^')
-        if (-not $parentText -or $parentText -notmatch $pattern) { return $sha }
+
+        $state = Get-CommitSignatureState $sha
+        if ($state.Kind -eq 'verified') { return $sha }
+        if ($state.Kind -eq 'invalid') { $reasons += ('commit ' + $sha + ' reports ' + $Version + ' but ' + $state.Text.TrimEnd('.')) }
+
+        # The commit that introduced this version, for a release with no key yet.
+        if (-not $setVersion) {
+            $parentText = Get-BuildVersionText ($sha + '^')
+            if (-not $parentText -or $parentText -notmatch $pattern) { $setVersion = $sha }
+        }
     }
-    return $null
+
+    if ($reasons.Count -gt 0) {
+        $script:ResolutionProblem = 'No commit reports version ' + $Version + ' with a matching SHA256SUMS.sig, so there is no signed release commit to tag: ' + ($reasons -join '; ') + '. Sign that commit with Sign-Release.ps1, commit SHA256SUMS.sig with it, fetch ' + $Remote + ' if it is not here, and run this again.'
+        return $null
+    }
+    if ($setVersion -and (Test-CheckoutShipsKey)) {
+        $script:ResolutionProblem = 'No commit reports version ' + $Version + ' with a matching SHA256SUMS.sig, so there is no signed release commit to tag. This checkout ships release_key.json, so it will not tag an unsigned commit: sign the release manifest with Sign-Release.ps1, commit SHA256SUMS.sig with it, and run this again.'
+        return $null
+    }
+    return $setVersion
 }
 
 function Read-CommitFileBytes {
@@ -194,6 +225,28 @@ function Test-ReleaseSignature {
     return "Release signature: verified with key '$($key.key_id)' (rsa-sha256, $bits-bit modulus)."
 }
 
+function Get-CommitSignatureState {
+    # Whether this commit ships release_key.json, and whether its signature verifies.
+    param([string]$Sha)
+    if ($null -eq (Read-CommitFileBytes $Sha 'SHA256SUMS.txt')) {
+        return [pscustomobject]@{ Kind = 'none'; Text = "Commit $Sha does not contain SHA256SUMS.txt, so it has no release signature." }
+    }
+    if ($null -eq (Read-CommitFileBytes $Sha 'release_key.json')) {
+        return [pscustomobject]@{ Kind = 'none'; Text = "Release signature: none (no release_key.json in commit $Sha, so packages install unsigned)." }
+    }
+    try { $text = Test-ReleaseSignature $Sha } catch {
+        return [pscustomobject]@{ Kind = 'invalid'; Text = [string]$_.Exception.Message }
+    }
+    if ($text -like 'Release signature: verified*') { return [pscustomobject]@{ Kind = 'verified'; Text = $text } }
+    return [pscustomobject]@{ Kind = 'invalid'; Text = $text }
+}
+
+function Test-CheckoutShipsKey {
+    # Whether the checkout being tagged from ships release_key.json.
+    & git cat-file -e 'HEAD:release_key.json' 2>$null | Out-Null
+    return ($LASTEXITCODE -eq 0)
+}
+
 Push-Location $RepoRoot
 try {
     if (-not (Get-Command git -ErrorAction SilentlyContinue)) { throw 'git is not installed or not on PATH.' }
@@ -224,13 +277,15 @@ try {
         $sha = ($resolved | Select-Object -First 1).Trim()
     } else {
         $sha = Find-ReleaseCommit $tag $Version
+        if (-not $sha -and $script:ResolutionProblem) { throw $script:ResolutionProblem }
         if (-not $sha -and -not $DryRun) {
             Write-Host "The release commit for $Version is not in this clone; fetching $Remote..."
             & git fetch $Remote 2>&1 | Out-Null
             if ($LASTEXITCODE -eq 0) { $sha = Find-ReleaseCommit $tag $Version }
+            if (-not $sha -and $script:ResolutionProblem) { throw $script:ResolutionProblem }
         }
         if (-not $sha) {
-            throw "Could not find the commit that set __version__ = ""$Version"" in pcs_agent/__init__.py. Pass -Commit."
+            throw "Could not find a commit that reports __version__ = ""$Version"" in pcs_agent/__init__.py. Pass -Commit."
         }
         Write-Host "Resolved release commit $sha for $Version."
     }

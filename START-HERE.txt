@@ -1,4 +1,4 @@
-STRIDENT.AI 3.3.22 DESKTOP UPDATE
+STRIDENT.AI 3.3.23 DESKTOP UPDATE
 
 Windows: Install-Strident.cmd, then Launch-Strident.cmd.
 Mac: In Terminal, enter the extracted app folder, then run:
@@ -84,6 +84,8 @@ whole test suite, and it offers to close a running Strident before it copies.
 computer's clock and a calculator, with no model call and no web search.
 3.3.22: Sign-Release.ps1 -CreateKey creates the release key and release_key.json only. Run
 git add release_key.json, then Verify-Manifest.cmd --write, then Sign-Release.ps1 to sign.
+3.3.23: Tag-Strident-Release.ps1 tags the newest commit that reports the version and has a
+matching SHA256SUMS.sig, and stops instead of tagging an unsigned commit once a key ships.
 
 Releasing: run .\Tag-Strident-Release.ps1 -DryRun first, then .\Tag-Strident-Release.ps1.
 -DryRun reports the commit it would tag without creating or pushing a tag.

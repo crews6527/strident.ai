@@ -1,4 +1,4 @@
-# Verification: 3.3.22
+# Verification: 3.3.23
 
 Checks run December 1, 2026 (UTC) on Linux with CPython 3.12. Qt loaded offscreen here from a venv
 built from `requirements.txt`, with its system libraries extracted into a local directory, so the
@@ -6,11 +6,35 @@ GUI tests in `tests/test_ui.py` executed and the page sizes below were measured;
 Windows desktop, a real Ollama generation, the Tailscale phone path and the release tag itself were
 not exercised, and each is listed under [Not verified](#not-verified-here). Records for earlier
 builds are in [verification history](history/verification.md) and are not evidence for this
-release; the 3.3.15–3.3.21 checks listed below were re-run unchanged by the full suite on this
+release; the 3.3.15–3.3.22 checks listed below were re-run unchanged by the full suite on this
 tree.
 
 ## What changed in this release
 
+- (3.3.23) `Tag-Strident-Release.ps1` resolves a signed release commit instead of the commit that
+  set the version, which it used to pick even after `release_key.json` shipped. The no-argument
+  resolution (`Find-ReleaseCommit`) now scans the commits that touch `pcs_agent/__init__.py`,
+  `release_key.json` or `SHA256SUMS.sig`, newest first, and returns the first that reports the
+  version and verifies; an existing `vX.Y.Z` tag still wins, and the commit that set the version
+  is returned only while no release key ships. Once the checkout ships `release_key.json` and no
+  commit for the version verifies, it stops with `No commit reports version X with a matching
+  SHA256SUMS.sig`, the commit and the reason, and tags and pushes nothing. Measured under
+  PowerShell 7.4.6 on Linux in a scratch repository with commits A (`__version__ = "3.3.30"`, no
+  key), B (same version, `release_key.json` and a rebuilt manifest, no signature), C (the signed
+  manifest), D (`__version__ = "3.3.31"`, rebuilt manifest, stale signature) and E
+  (documentation only): `-DryRun` with no arguments at B exited 1 with `No commit reports version
+  3.3.30 with a matching SHA256SUMS.sig, so there is no signed release commit to tag: commit
+  0e83957… reports 3.3.30 but SHA256SUMS.sig is missing …`; at C and at E it resolved the signed
+  commit C (`c5c7d6b…`) instead of A and printed `Release signature: verified with key
+  'strident-release-1' (rsa-sha256, 3072-bit modulus).`, exit 0; at D it exited 1 naming D and
+  `SHA256SUMS.sig in commit 3e9b3cf… does not match SHA256SUMS.txt`; `-Version 3.3.30` at E
+  resolved C again. A real run created annotated tag `v3.3.30` at C with the verified signature in
+  its message, pushed it to a local bare remote, and a second run printed `Tag v3.3.30 already
+  exists at c5c7d6b…` and `origin already has v3.3.30 at c5c7d6b…`. `-Commit A -DryRun` still
+  accepted the unsigned commit and printed `Release signature: none`. A separate repository with
+  no release key at all resolved the commit that set `__version__ = "3.3.40"` from a later
+  documentation tip, printed `Release signature: none` and exited 0. Windows PowerShell 5.1 was
+  not run here.
 - (3.3.22) `Sign-Release.ps1 -CreateKey` creates the key only. The first-time run used to sign
   `SHA256SUMS.txt` before `release_key.json` was part of the tree, so its `Signed SHA256SUMS.txt
   into SHA256SUMS.sig with key …` line described a signature that the required
@@ -285,7 +309,7 @@ was observed when this page was written, so 5.1 execution is unproven here.
   `-CreateKey`, the signing run and `-Verify` were run under PowerShell 7.4.6 on Linux in a
   scratch folder, but no release key exists on the release PC, Windows PowerShell 5.1 was not
   run here, and no release has been signed.
-- **The tag**: `v3.3.22` does not exist yet. It is created and pushed by running
+- **The tag**: `v3.3.23` does not exist yet. It is created and pushed by running
   `Tag-Strident-Release.ps1` in a checkout where you can push.
 
 ## Reproduce these checks

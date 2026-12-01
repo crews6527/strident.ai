@@ -6,6 +6,24 @@ and Check-Strident (`diagnose_install.py`) all read that constant. The newest en
 must match it — `tests/test_version.py` fails the build when they disagree — and each
 release is tagged `v<version>` in Git.
 
+## [3.3.23] - 2026-12-01
+
+- `Tag-Strident-Release.ps1` resolves a signed release commit instead of the commit that set the
+  version. Once `release_key.json` ships, the version's own commit carries no key, so the
+  no-argument run tagged that earlier commit and recorded `Release signature: none` while a later
+  commit for the same version carried the key and a matching `SHA256SUMS.sig`. `Find-ReleaseCommit`
+  now scans the commits that touch `pcs_agent/__init__.py`, `release_key.json` or
+  `SHA256SUMS.sig`, newest first, and takes the first that reports the version and verifies
+  through `Test-ReleaseSignature`; an existing `vX.Y.Z` tag still wins, and the commit that set
+  the version is used only while no release key ships, which keeps unsigned releases working
+  before the first key. When the checkout ships `release_key.json` and no commit for the version
+  verifies, the script stops with `No commit reports version X with a matching SHA256SUMS.sig`,
+  names the commit it found and why its signature failed, and creates and pushes nothing. A
+  `-Commit <sha>` run is unchanged and still tags the commit named, recording its signature
+  result.
+- The build constant, this changelog, the README, START-HERE and the integrity manifest report
+  3.3.23.
+
 ## [3.3.22] - 2026-12-01
 
 - `Sign-Release.ps1 -CreateKey` creates the key and writes `release_key.json`, and signs nothing.
