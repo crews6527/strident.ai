@@ -6,6 +6,20 @@ and Check-Strident (`diagnose_install.py`) all read that constant. The newest en
 must match it — `tests/test_version.py` fails the build when they disagree — and each
 release is tagged `v<version>` in Git.
 
+## [3.3.25] - 2026-12-01
+
+- The weather tool names a place the endpoint cannot resolve. `wttr.in` answers HTTP 500 with
+  `location not found` when it cannot resolve a name, and `ToolRunner.weather` let that through, so
+  `what is the current temp in columbia, missouri stirdent?` ended as `weather: HTTP Error 500:
+  Internal Server Error` and `NEEDS ATTENTION` with no place and no next step. `weather` now catches
+  the HTTP error, reads the endpoint's short body and reports `The weather endpoint does not
+  recognise 'columbia, missouri stirdent'. Type a city and region, for example Weather in Columbia,
+  Missouri.`; any other status is reported with its number (`The weather endpoint returned HTTP 503
+  for '<place>'`), and a connection failure says the request did not complete. No weather is
+  invented in either case.
+- The build constant, this changelog, the README, START-HERE and the integrity manifest report
+  3.3.25.
+
 ## [3.3.24] - 2026-12-01
 
 - The first CI manifest step names a release-signature problem as one. `apply_update.manifest_files`

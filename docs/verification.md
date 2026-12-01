@@ -1,4 +1,4 @@
-# Verification: 3.3.24
+# Verification: 3.3.25
 
 Checks run December 1, 2026 (UTC) on Linux with CPython 3.12. Qt loaded offscreen here from a venv
 built from `requirements.txt`, with its system libraries extracted into a local directory, so the
@@ -6,11 +6,23 @@ GUI tests in `tests/test_ui.py` executed and the page sizes below were measured;
 Windows desktop, a real Ollama generation, the Tailscale phone path and the release tag itself were
 not exercised, and each is listed under [Not verified](#not-verified-here). Records for earlier
 builds are in [verification history](history/verification.md) and are not evidence for this
-release; the 3.3.15–3.3.23 checks listed below were re-run unchanged by the full suite on this
+release; the 3.3.15–3.3.24 checks listed below were re-run unchanged by the full suite on this
 tree.
 
 ## What changed in this release
 
+- (3.3.25) A weather question naming a place the endpoint cannot resolve says so. Measured with
+  `curl -m 25` on 2026-12-01: `https://wttr.in/columbia%2C%20missouri%20stirdent?format=j1` (the
+  place the 3.3.21 session extracted from `what is the current temp in columbia, missouri
+  stirdent?`) answered `HTTP 500` with the body `location not found`, while
+  `https://wttr.in/columbia%2C%20missouri?format=j1` answered `HTTP 200` with the JSON forecast, so
+  the failure was the unresolvable name rather than an outage. `ToolRunner.weather` now reads that
+  body and raises `The weather endpoint does not recognise 'columbia, missouri stirdent'. Type a
+  city and region, for example Weather in Columbia, Missouri.`; an HTTP error with any other body
+  reports its status (`The weather endpoint returned HTTP 503 for '<place>'`) and a connection
+  failure reports that the request did not complete. Covered by
+  `tests.test_core.WeatherTests.test_weather_tool_names_a_place_the_endpoint_cannot_resolve` and
+  `test_weather_tool_reports_a_service_error_with_its_status`.
 - (3.3.24) The first CI manifest step names a release-signature problem instead of a stale manifest.
   `apply_update.manifest_files` verifies `SHA256SUMS.sig` as well as the checksums, so a missing or
   stale signature raised its `ValueError` and that step printed `SHA256SUMS.txt is out of date: …`
@@ -330,7 +342,7 @@ was observed when this page was written, so 5.1 execution is unproven here.
   `-CreateKey`, the signing run and `-Verify` were run under PowerShell 7.4.6 on Linux in a
   scratch folder, but no release key exists on the release PC, Windows PowerShell 5.1 was not
   run here, and no release has been signed.
-- **The tag**: `v3.3.24` does not exist yet. It is created and pushed by running
+- **The tag**: `v3.3.25` does not exist yet. It is created and pushed by running
   `Tag-Strident-Release.ps1` in a checkout where you can push.
 
 ## Reproduce these checks

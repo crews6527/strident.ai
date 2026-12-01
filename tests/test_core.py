@@ -1,7 +1,9 @@
+import io
 import json
 from pathlib import Path
 import tempfile
 import unittest
+import urllib.error
 from unittest.mock import Mock, patch
 from pcs_agent.config import load, save, validate
 from pcs_agent.tools import ToolRunner, direct_command, live_data_request, PageText
@@ -268,6 +270,21 @@ class ToolTests(unittest.TestCase):
                                                          "https://wttr.in/Nowhere?format=j1", "text/plain", False)):
             with self.assertRaisesRegex(RuntimeError, "did not recognise"):
                 self.runner.weather("Nowhere At All")
+
+    def test_weather_tool_names_a_place_the_endpoint_cannot_resolve(self):
+        error = urllib.error.HTTPError(
+            "https://wttr.in/columbia%2C%20missouri%20stirdent?format=j1", 500,
+            "Internal Server Error", {}, io.BytesIO(b"location not found"))
+        with patch("pcs_agent.tools.fetch", side_effect=error):
+            with self.assertRaisesRegex(RuntimeError, "does not recognise 'columbia, missouri stirdent'"):
+                self.runner.weather("columbia, missouri stirdent")
+
+    def test_weather_tool_reports_a_service_error_with_its_status(self):
+        error = urllib.error.HTTPError("https://wttr.in/Columbia?format=j1", 503,
+                                       "Service Unavailable", {}, io.BytesIO(b""))
+        with patch("pcs_agent.tools.fetch", side_effect=error):
+            with self.assertRaisesRegex(RuntimeError, "returned HTTP 503 for 'Columbia'"):
+                self.runner.weather("Columbia")
 
     def test_app_launcher_failure(self):
         exe = self.root / "app.exe"

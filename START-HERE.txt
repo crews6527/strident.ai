@@ -1,4 +1,4 @@
-STRIDENT.AI 3.3.24 DESKTOP UPDATE
+STRIDENT.AI 3.3.25 DESKTOP UPDATE
 
 Windows: Install-Strident.cmd, then Launch-Strident.cmd.
 Mac: In Terminal, enter the extracted app folder, then run:
@@ -88,6 +88,8 @@ git add release_key.json, then Verify-Manifest.cmd --write, then Sign-Release.ps
 matching SHA256SUMS.sig, and stops instead of tagging an unsigned commit once a key ships.
 3.3.24: CI names a missing or stale SHA256SUMS.sig as a signature problem, with the same message
 as the dedicated signature step, instead of reporting SHA256SUMS.txt as out of date.
+3.3.25: A weather question the endpoint cannot resolve names the place it did not recognise,
+instead of failing with a bare HTTP 500; other service errors name their status.
 
 Releasing: run .\Tag-Strident-Release.ps1 -DryRun first, then .\Tag-Strident-Release.ps1.
 -DryRun reports the commit it would tag without creating or pushing a tag.

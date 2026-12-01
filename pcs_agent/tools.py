@@ -12,6 +12,7 @@ import shutil
 import socket
 import subprocess
 import time
+import urllib.error
 import urllib.parse
 import urllib.request
 import webbrowser
@@ -724,7 +725,23 @@ class ToolRunner:
             raise ValueError("Weather place must be 120 characters or fewer.")
         target = ("https://wttr.in/" + urllib.parse.quote(place) + "?format=j1" if place
                   else "https://wttr.in/?format=j1")
-        text, final, _, _ = fetch(target, limit=200_000, timeout=15)
+        try:
+            text, final, _, _ = fetch(target, limit=200_000, timeout=15)
+        except urllib.error.HTTPError as exc:
+            # This endpoint answers 500 with "location not found" for a name it cannot resolve,
+            # so a place with an extra word must not surface as a bare HTTP error.
+            try:
+                body = exc.read(400).decode("utf-8", "replace")
+            except (OSError, ValueError):
+                body = ""
+            if "location not found" in body.casefold():
+                raise RuntimeError("The weather endpoint does not recognise '" + (place or "that place")
+                                   + "'. Type a city and region, for example Weather in Columbia, Missouri.") from exc
+            raise RuntimeError("The weather endpoint returned HTTP " + str(exc.code) + " for '"
+                               + (place or "your location") + "'. Try again, or name the page to read.") from exc
+        except (urllib.error.URLError, TimeoutError, OSError) as exc:
+            raise RuntimeError("The weather request did not complete: " + str(exc)
+                               + ". Check the internet connection, or name the page to read.") from exc
         try:
             data = json.loads(text)
         except ValueError as exc:
