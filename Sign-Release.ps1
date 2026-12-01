@@ -8,11 +8,16 @@
 
         .\Sign-Release.ps1 -CreateKey
 
-    That writes release-key.private.xml, writes the public release_key.json next to
+    That writes release-key.private.xml and the public release_key.json next to
     SHA256SUMS.txt, and prints the block to paste into README.md under "Release signing".
-    Then regenerate the manifest, because release_key.json is a shipped file:
+    It signs nothing: release_key.json is a shipped file, so SHA256SUMS.txt does not
+    describe this tree until it has been rebuilt with the key in it, and a signature
+    written before that rebuild could never verify. Finish the first signed release with:
 
+        git add release_key.json
         .\Verify-Manifest.cmd --write
+        .\Sign-Release.ps1
+        .\Sign-Release.ps1 -Verify
 
     Every release after that:
 
@@ -28,7 +33,9 @@
     Private key file, release-key.private.xml by default, resolved next to this script.
 
 .PARAMETER CreateKey
-    Create a new RSA private key. Refuses to overwrite an existing one.
+    Create a new RSA private key and the matching public release_key.json. Refuses to
+    overwrite an existing one. Signs nothing: run Verify-Manifest.cmd --write so the
+    manifest lists release_key.json, then run this script without -CreateKey to sign it.
 
 .PARAMETER Bits
     Key size for -CreateKey, 3072 by default. Less than 2048 is refused.
@@ -92,35 +99,43 @@ try {
         $publicJson = ($publicKey | ConvertTo-Json -Compress)
         Set-Content -LiteralPath $publicPath -Value $publicJson -Encoding ASCII
 
-        $data = [IO.File]::ReadAllBytes($manifest)
-        if ($Verify) {
-            if (-not (Test-Path -LiteralPath $signaturePath)) { throw 'SHA256SUMS.sig is missing. Run .\Sign-Release.ps1 first.' }
-            $existing = Get-Content -LiteralPath $signaturePath -Raw | ConvertFrom-Json
-            if ($existing.key_id -ne $KeyId) { throw "SHA256SUMS.sig was signed by '$($existing.key_id)', not '$KeyId'." }
-            $raw = [Convert]::FromBase64String($existing.signature)
-            if (-not $rsa.VerifyData($data, 'SHA256', $raw)) {
-                throw 'The signature does not match SHA256SUMS.txt. Regenerate the manifest, then sign again.'
-            }
-            Write-Host "OK: SHA256SUMS.sig matches SHA256SUMS.txt for key $KeyId." -ForegroundColor Green
+        if ($CreateKey) {
+            # Signing here would produce a signature that can never verify: adding
+            # release_key.json changes SHA256SUMS.txt, so it has to be rebuilt first.
+            Write-Host "Wrote $publicPath. It is a shipped file, so SHA256SUMS.txt does not list it yet."
+            Write-Host 'Nothing has been signed. Finish the first signed release with:'
+            Write-Host '  git add release_key.json'
+            Write-Host '  .\Verify-Manifest.cmd --write'
+            Write-Host '  .\Sign-Release.ps1'
+            Write-Host '  .\Sign-Release.ps1 -Verify'
         } else {
-            $raw = $rsa.SignData($data, 'SHA256')
-            $signature = [ordered]@{
-                algorithm = 'rsa-sha256'
-                key_id    = $KeyId
-                signature = [Convert]::ToBase64String($raw)
+            $data = [IO.File]::ReadAllBytes($manifest)
+            if ($Verify) {
+                if (-not (Test-Path -LiteralPath $signaturePath)) { throw 'SHA256SUMS.sig is missing. Run .\Sign-Release.ps1 first.' }
+                $existing = Get-Content -LiteralPath $signaturePath -Raw | ConvertFrom-Json
+                if ($existing.key_id -ne $KeyId) { throw "SHA256SUMS.sig was signed by '$($existing.key_id)', not '$KeyId'." }
+                $raw = [Convert]::FromBase64String($existing.signature)
+                if (-not $rsa.VerifyData($data, 'SHA256', $raw)) {
+                    throw 'The signature does not match SHA256SUMS.txt. Regenerate the manifest, then sign again.'
+                }
+                Write-Host "OK: SHA256SUMS.sig matches SHA256SUMS.txt for key $KeyId." -ForegroundColor Green
+            } else {
+                $raw = $rsa.SignData($data, 'SHA256')
+                $signature = [ordered]@{
+                    algorithm = 'rsa-sha256'
+                    key_id    = $KeyId
+                    signature = [Convert]::ToBase64String($raw)
+                }
+                Set-Content -LiteralPath $signaturePath -Value ($signature | ConvertTo-Json -Compress) -Encoding ASCII
+                Write-Host "Signed SHA256SUMS.txt into SHA256SUMS.sig with key $KeyId."
             }
-            Set-Content -LiteralPath $signaturePath -Value ($signature | ConvertTo-Json -Compress) -Encoding ASCII
-            Write-Host "Signed SHA256SUMS.txt into SHA256SUMS.sig with key $KeyId."
+            Write-Host ''
+            Write-Host 'Commit release_key.json, SHA256SUMS.txt and SHA256SUMS.sig together.'
         }
 
         Write-Host ''
         Write-Host 'Public key (release_key.json), pasted into README.md under "Release signing":'
         Write-Host $publicJson
-        Write-Host ''
-        if ($CreateKey) {
-            Write-Host 'release_key.json is a shipped file: run Verify-Manifest.cmd --write, then sign again.'
-        }
-        Write-Host 'Commit release_key.json, SHA256SUMS.txt and SHA256SUMS.sig together.'
     } finally {
         $rsa.Clear()
     }

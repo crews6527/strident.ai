@@ -6,6 +6,19 @@ and Check-Strident (`diagnose_install.py`) all read that constant. The newest en
 must match it — `tests/test_version.py` fails the build when they disagree — and each
 release is tagged `v<version>` in Git.
 
+## [3.3.22] - 2026-12-01
+
+- `Sign-Release.ps1 -CreateKey` creates the key and writes `release_key.json`, and signs nothing.
+  It used to sign `SHA256SUMS.txt` before `release_key.json` was a shipped file, so it printed
+  `Signed SHA256SUMS.txt into SHA256SUMS.sig with key strident-release-1.` for a signature that
+  the required `Verify-Manifest.cmd --write` then invalidated; that first signature could never
+  verify. The script now says `Nothing has been signed.` and prints the four commands that finish
+  the first signed release: `git add release_key.json`, `Verify-Manifest.cmd --write`,
+  `Sign-Release.ps1`, `Sign-Release.ps1 -Verify`. Signing and `-Verify` are unchanged, and
+  `-CreateKey` still refuses to overwrite an existing private key.
+- The build constant, this changelog, the README, START-HERE and the integrity manifest report
+  3.3.22.
+
 ## [3.3.21] - 2026-11-30
 
 - Local facts are answered from this computer. `local_fact_request` in `pcs_agent/tools.py`

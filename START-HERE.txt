@@ -1,4 +1,4 @@
-STRIDENT.AI 3.3.21 DESKTOP UPDATE
+STRIDENT.AI 3.3.22 DESKTOP UPDATE
 
 Windows: Install-Strident.cmd, then Launch-Strident.cmd.
 Mac: In Terminal, enter the extracted app folder, then run:
@@ -82,6 +82,8 @@ with no usable results says so plainly and stops instead of letting the model gu
 whole test suite, and it offers to close a running Strident before it copies.
 3.3.21: The time, today's date, plain arithmetic and unit conversion are answered from this
 computer's clock and a calculator, with no model call and no web search.
+3.3.22: Sign-Release.ps1 -CreateKey creates the release key and release_key.json only. Run
+git add release_key.json, then Verify-Manifest.cmd --write, then Sign-Release.ps1 to sign.
 
 Releasing: run .\Tag-Strident-Release.ps1 -DryRun first, then .\Tag-Strident-Release.ps1.
 -DryRun reports the commit it would tag without creating or pushing a tag.

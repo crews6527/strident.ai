@@ -1,16 +1,30 @@
-# Verification: 3.3.21
+# Verification: 3.3.22
 
-Checks run November 30, 2026 (UTC) on Linux with CPython 3.12. Qt loaded offscreen here from a venv
+Checks run December 1, 2026 (UTC) on Linux with CPython 3.12. Qt loaded offscreen here from a venv
 built from `requirements.txt`, with its system libraries extracted into a local directory, so the
 GUI tests in `tests/test_ui.py` executed and the page sizes below were measured; the packaged
 Windows desktop, a real Ollama generation, the Tailscale phone path and the release tag itself were
 not exercised, and each is listed under [Not verified](#not-verified-here). Records for earlier
 builds are in [verification history](history/verification.md) and are not evidence for this
-release; the 3.3.15–3.3.20 checks listed below were re-run unchanged by the full suite on this
+release; the 3.3.15–3.3.21 checks listed below were re-run unchanged by the full suite on this
 tree.
 
 ## What changed in this release
 
+- (3.3.22) `Sign-Release.ps1 -CreateKey` creates the key only. The first-time run used to sign
+  `SHA256SUMS.txt` before `release_key.json` was part of the tree, so its `Signed SHA256SUMS.txt
+  into SHA256SUMS.sig with key …` line described a signature that the required
+  `Verify-Manifest.cmd --write` invalidated. It now writes `release-key.private.xml` and
+  `release_key.json`, prints `Nothing has been signed.` with the four commands that finish the
+  first signed release, and runs no signature code at all. Measured under PowerShell 7.4.6 on
+  Linux in a scratch folder holding `SHA256SUMS.txt` and one file: `-CreateKey` exited 0, wrote
+  the private key and `release_key.json` (key `strident-release-1`, 3072 bits) and left no
+  `SHA256SUMS.sig`, so `-Verify` immediately afterwards stopped with `SHA256SUMS.sig is missing.
+  Run .\Sign-Release.ps1 first.` After `release_key.json` was added to the manifest,
+  `.\Sign-Release.ps1` printed `Signed SHA256SUMS.txt into SHA256SUMS.sig with key
+  strident-release-1.` and `-Verify` printed `OK: SHA256SUMS.sig matches SHA256SUMS.txt for key
+  strident-release-1.`; `apply_update.check_signature` on that folder returned
+  `strident-release-1`. Windows PowerShell 5.1 was not run here.
 - (3.3.21) Local facts are answered from this computer, not the model or a search.
   `local_fact_request` routes `What time is it?` and `What's the time now?` to `local_time`,
   `What's today's date?` and `What day is it?` to `local_date`, which read the system clock and
@@ -267,9 +281,11 @@ was observed when this page was written, so 5.1 execution is unproven here.
 - **Phone access**: Tailscale Serve, the private hostname and the console access key are
   configured per computer; nothing here proves that path.
 - **The release key**: no production key exists yet, so every package installs unsigned.
-  Signature checking was exercised with a 2048-bit test key created for the tests, but no
-  release has been signed and `Sign-Release.ps1` has not run (no PowerShell here).
-- **The tag**: `v3.3.21` does not exist yet. It is created and pushed by running
+  Signature checking was exercised with test keys created for the tests; `Sign-Release.ps1`
+  `-CreateKey`, the signing run and `-Verify` were run under PowerShell 7.4.6 on Linux in a
+  scratch folder, but no release key exists on the release PC, Windows PowerShell 5.1 was not
+  run here, and no release has been signed.
+- **The tag**: `v3.3.22` does not exist yet. It is created and pushed by running
   `Tag-Strident-Release.ps1` in a checkout where you can push.
 
 ## Reproduce these checks
