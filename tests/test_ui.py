@@ -99,8 +99,23 @@ class UiTests(unittest.TestCase):
         result = {"ok": True, "summary": "Found one result.", "results": [{"title": "Unique source", "url": "https://example.com/unique", "snippet": "Snippet"}]}
         w.on_event({"id": "t1", "kind": "queued", "command": "Search news"})
         w.on_event({"id": "t1", "kind": "tool", "name": "search_web", "result": result})
-        w.on_event({"id": "t1", "kind": "result", "status": "complete", "summary": result["summary"], "reply": format_search_results(result), "evidence": []})
+        w.on_event({"id": "t1", "kind": "result", "status": "complete", "summary": result["summary"],
+                    "reply": format_search_results(result), "reply_from_evidence": True, "evidence": []})
         self.assertEqual(w.console.toPlainText().count("https://example.com/unique"), 1)
+
+    def test_multi_step_reply_is_not_printed_after_its_tool_lines(self):
+        w = self.window
+        step = {"ok": True, "summary": "Launcher accepted"}
+        evidence = [{"tool": "open_app", **step}, {"tool": "open_app", **step}]
+        w.on_event({"id": "t7", "kind": "queued", "command": "open notepad and open calculator"})
+        for _ in range(2):
+            w.on_event({"id": "t7", "kind": "tool", "name": "open_app", "result": step})
+        w.on_event({"id": "t7", "kind": "result", "status": "complete", "summary": "Completed 2/2 direct steps.",
+                    "reply": "Launcher accepted\n\nLauncher accepted", "reply_from_evidence": True, "evidence": evidence})
+        console = w.console.toPlainText()
+        self.assertEqual(console.count("Launcher accepted"), 2)
+        self.assertIn("COMPLETE: Completed 2/2 direct steps.", console)
+        self.assertEqual(w.records["t7"]["evidence"], evidence)
 
     def test_routed_failure_prints_one_log_line_and_the_final_status(self):
         w = self.window
@@ -116,6 +131,37 @@ class UiTests(unittest.TestCase):
         self.assertIn("NEEDS ATTENTION: " + message, text)
         self.assertEqual(text.count(message), 2)
         self.assertEqual(w.records["t9"]["evidence"], [{"tool": "coding_error", **entry}])
+
+    def test_successful_coding_run_keeps_detail_in_the_evidence_pane(self):
+        w = self.window
+        status = {"ok": True, "summary": "Available", "image_id": "sha256:" + "a" * 64}
+        written = {"ok": True, "summary": "Saved unchanged source revision for this test run.", "path": "C:/Coding/demo/revisions/1/source"}
+        passed = {"ok": True, "summary": "Tests passed", "output": "Ran 1 test\nOK"}
+        evidence = [{"tool": "sandbox_status", **status}, {"tool": "coding_write", **written}, {"tool": "sandbox_tests", **passed}]
+        w.on_event({"id": "t8", "kind": "queued", "command": "/testcode demo"})
+        for name, result in (("sandbox_status", status), ("coding_write", written), ("sandbox_tests", passed)):
+            w.on_event({"id": "t8", "kind": "tool", "name": name, "result": result})
+        w.on_event({"id": "t8", "kind": "result", "status": "complete", "summary": "Tests passed",
+                    "reply": ("Saved unchanged source revision for this test run.\nC:/Coding/demo/revisions/1/source"
+                              "\n\nTests passed\nRan 1 test\nOK"),
+                    "reply_from_evidence": True, "evidence": evidence})
+        console = w.console.toPlainText()
+        self.assertIn("sandbox_tests: Tests passed", console)
+        self.assertIn("COMPLETE: Tests passed", console)
+        self.assertEqual(console.count("Tests passed"), 2)
+        self.assertNotIn("Ran 1 test", console)
+        self.assertNotIn("C:/Coding/demo/revisions/1/source", console)
+        pane = w.results.toPlainText()
+        self.assertIn("Ran 1 test", pane)
+        self.assertIn("C:/Coding/demo/revisions/1/source", pane)
+        self.assertEqual(w.records["t8"]["evidence"], evidence)
+
+    def test_model_reply_is_still_printed(self):
+        w = self.window
+        w.on_event({"id": "t6", "kind": "queued", "command": "Hello"})
+        w.on_event({"id": "t6", "kind": "result", "status": "complete", "summary": "Answered",
+                    "reply": "Plain model answer.", "evidence": []})
+        self.assertIn("Plain model answer.", w.console.toPlainText())
 
     def test_settings_constructs(self):
         config = validate({})

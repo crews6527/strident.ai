@@ -26,6 +26,10 @@ def execute(command: str, config: dict, attachment: str, history: list, emit):
     metrics = {"route": "model", "model_turns": 0, "tool_calls": 0,
                "reused_reads": 0, "metadata_cached": False}
     result = _execute(command, config, attachment, history, emit, metrics)
+    # A reply assembled from tool output is already shown as each tool reports; the console keeps
+    # the tool lines and the final status, and the task pane shows the reply and the evidence.
+    if result.get("evidence") and result.get("reply") == evidence_reply(result["evidence"]):
+        result["reply_from_evidence"] = True
     metrics["execution_seconds"] = round(time.monotonic() - started, 3)
     result["metrics"] = metrics
     emit({"kind": "log", "text": f"Execution: {metrics['route']} | {metrics['model_turns']} model turns | {metrics['tool_calls']} tool calls | {metrics['reused_reads']} reused reads | {metrics['execution_seconds']:.3f}s (worker time)."})

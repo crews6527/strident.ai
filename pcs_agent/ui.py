@@ -23,6 +23,11 @@ from .bots_ui import BotsPage
 from . import __version__
 
 
+# A coding run reports each of these once; its saved paths and test output belong in the
+# evidence pane, so the console keeps one line per tool instead of repeating them.
+CODING_TOOLS = {'coding_error', 'coding_validation', 'coding_write', 'sandbox_status', 'sandbox_tests'}
+
+
 STYLE = """
 QWidget { background: #111820; color: #dbe5ed; font-family: 'Segoe UI'; font-size: 13px; }
 QMainWindow, QDialog { background: #0c121a; }
@@ -605,10 +610,11 @@ class ConsoleWindow(QMainWindow):
             record["evidence"].append(result)
             self.console.appendPlainText(f"\n[{task_id}] {event['name']}: {result['summary']}")
             formatted = format_tool_result(result)
-            # The line above already showed this sentence when the result carries no more.
-            if formatted and formatted.strip() != str(result.get("summary", "")).strip():
+            # The line above already showed this sentence when the result carries no more, and
+            # coding output belongs in the evidence pane rather than in the console.
+            if (event["name"] not in CODING_TOOLS and formatted
+                    and formatted.strip() != str(result.get("summary", "")).strip()):
                 self.console.appendPlainText(formatted)
-                record.setdefault("shown_tool_replies", []).append(formatted)
             self.logs.appendPlainText(f"[{task_id}] {json.dumps(result, ensure_ascii=False)}")
         elif kind == "result":
             record["status"] = event["status"]
@@ -618,9 +624,9 @@ class ConsoleWindow(QMainWindow):
             if event.get("evidence"):
                 record["evidence"] = event["evidence"]
             if event.get("reply"):
-                # The status line below prints the summary; do not repeat it as the body.
-                same_as_status = event["reply"].strip() == str(event.get("summary", "")).strip()
-                if not same_as_status and not record["reply"] and event["reply"] not in record.get("shown_tool_replies", []):
+                # A reply the runtime built from tool output is already in the evidence pane, and
+                # streamed text was printed as it arrived.
+                if not record["reply"] and not event.get("reply_from_evidence"):
                     self.console.appendPlainText(event["reply"])
                 record["reply"] = event["reply"]
             self.console.appendPlainText(f"\n[{task_id}] {event['status'].replace('_', ' ').upper()}: {event['summary']}\n")

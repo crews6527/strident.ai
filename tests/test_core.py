@@ -246,6 +246,15 @@ class RuntimeTests(unittest.TestCase):
         client.assert_not_called()
         self.assertEqual(result["status"], "complete")
 
+    def test_reply_built_from_evidence_is_marked_so_the_console_does_not_repeat_it(self):
+        with patch("pcs_agent.runtime.Ollama") as model, \
+                patch("pcs_agent.tools.ToolRunner.run", return_value={"ok": True, "summary": "Launcher accepted"}):
+            result = execute("open notepad and open calculator", validate({}), "", [], lambda x: None)
+        model.assert_not_called()
+        self.assertEqual([entry["tool"] for entry in result["evidence"]], ["open_app", "open_app"])
+        self.assertEqual(result["reply"], "Launcher accepted\n\nLauncher accepted")
+        self.assertTrue(result["reply_from_evidence"])
+
     def test_missing_model_explains_configuration(self):
         with self.assertRaisesRegex(RuntimeError, "Choose an installed"):
             execute("Hello", validate({}), "", [], lambda x: None)

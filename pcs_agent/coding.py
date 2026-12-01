@@ -250,7 +250,7 @@ def coding_task(action, project, request, config, emit, metrics):
             if text.strip() and text.strip() != summary.strip() and text not in details:
                 details.append(text)
         return {'status': 'complete' if ok else 'needs_attention', 'summary': summary,
-                'reply': '\n\n'.join(details), 'evidence': evidence}
+                'reply': '\n\n'.join(details), 'reply_from_evidence': True, 'evidence': evidence}
     try:
         status = sandbox_status()
         report('sandbox_status', status)

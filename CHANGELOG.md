@@ -6,6 +6,36 @@ and Check-Strident (`diagnose_install.py`) all read that constant. The newest en
 must match it — `tests/test_version.py` fails the build when they disagree — and each
 release is tagged `v<version>` in Git.
 
+## [3.3.17] - 2026-11-30
+
+- The console now has one rule for repeating tool output. `runtime.execute` marks a result whose
+  reply was assembled from its evidence (`reply == evidence_reply(evidence)`) with
+  `reply_from_evidence`, `coding_task.finish` marks its detail reply the same way, and
+  `pcs_agent/ui.py` prints a reply only when that mark is absent and nothing was streamed. The two
+  string comparisons added in 3.3.15 (`reply` against `summary`, `reply` against a printed tool
+  body) and the `shown_tool_replies` list are removed.
+- Fixes a case the comparisons missed: a multi-step direct command such as `open notepad and open
+  calculator` printed both tool lines and then the whole joined reply again. It now prints the two
+  tool lines and the final status only.
+- Evidence is unchanged; the task pane still shows the reply and the tool evidence.
+- The build constant, this changelog, the README, START-HERE and the integrity manifest report
+  3.3.17.
+
+## [3.3.16] - 2026-11-30
+
+- A successful coding run no longer repeats its detail in the console. The console now prints one
+  line per coding tool (`sandbox_status: Available`, `coding_write: Saved complete revision with
+  2 files.`, `sandbox_tests: Tests passed`) and then `COMPLETE: Tests passed`; the saved path and
+  the test output appear once, in the task pane's reply and `TOOL EVIDENCE` section. `pcs_agent/ui.py`
+  skips the extra formatted body for `CODING_TOOLS` and does not print a reply for a task that
+  reported a coding tool, while `coding_task.finish` still returns that detail as the reply.
+- Evidence is unchanged: `result['evidence']` keeps the same `sandbox_status`, `coding_write` and
+  `sandbox_tests` entries with their `ok`, `summary`, `path` and `output` fields.
+- Search and read results still print their titles, snippets, URLs and page text in the console; the
+  change applies only to the coding tools that the evidence pane already lists.
+- The build constant, this changelog, the README, START-HERE and the integrity manifest report
+  3.3.16.
+
 ## [3.3.15] - 2026-11-30
 
 - A routed failure in the Task Console now prints once as a log line and once as the final status.
