@@ -2,7 +2,7 @@
 from pathlib import Path
 import re
 
-__version__ = "3.3.18"
+__version__ = "3.3.19"
 _HEADING = re.compile(r"^## \[(\d+\.\d+\.\d+)\] - (\d{4}-\d{2}-\d{2})$", re.MULTILINE)
 
 

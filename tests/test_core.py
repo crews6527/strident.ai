@@ -96,14 +96,24 @@ class RoutingTests(unittest.TestCase):
 
     def test_live_data_questions_use_the_web_search_instead_of_the_model(self):
         for text, query in (
-                ("What is the weather today in Columbia, Missouri?", "weather today in Columbia, Missouri"),
-                ("Strident what is the temp in columbia, missouri?", "temp in columbia, missouri"),
-                ("Will it rain today in Columbia?", "rain today in Columbia"),
                 ("What's the price of the new iPhone?", "price of the new iPhone"),
                 ("Who won the Chiefs game last night?", "Who won the Chiefs game last night"),
                 ("Any news?", "Any news")):
             with self.subTest(text=text):
                 self.assertEqual(direct_command(text), ("search_web", {"query": query}))
+
+    def test_weather_questions_name_the_place_they_ask_about(self):
+        for text, place in (
+                ("What is the weather today in Columbia, Missouri?", "Columbia, Missouri"),
+                ("Strident what is the temp in columbia, missouri?", "columbia, missouri"),
+                ("Will it rain today in Columbia?", "Columbia"),
+                ("What's the forecast for Paris this week?", "Paris"),
+                ("Weather in New York, NY at the moment", "New York, NY"),
+                ("Weather for Columbia, Missouri", "Columbia, Missouri"),
+                ("What's the weather?", ""),
+                ("Is it humid outside?", "")):
+            with self.subTest(text=text):
+                self.assertEqual(direct_command(text), ("weather", {"place": place}))
 
     def test_live_data_question_reads_a_stated_page(self):
         self.assertEqual(direct_command("What is the weather on https://wttr.in/Columbia,MO?"),
@@ -179,6 +189,39 @@ class ToolTests(unittest.TestCase):
         self.assertFalse(launch.call_args.kwargs["shell"])
         self.assertEqual(result["pid"], 123)
         self.assertIn("not independently verified", result["verification"])
+
+    WEATHER = json.dumps({
+        "nearest_area": [{"areaName": [{"value": "Columbia"}], "region": [{"value": "Missouri"}],
+                          "country": [{"value": "United States of America"}]}],
+        "current_condition": [{"temp_C": "8", "temp_F": "46", "humidity": "60",
+                               "weatherDesc": [{"value": "Cloudy"}], "observation_time": "10:13 PM"}],
+        "weather": [{"maxtempC": "9", "mintempC": "-1", "maxtempF": "48", "mintempF": "30"}]})
+
+    def test_weather_tool_echoes_the_resolved_place_and_the_forecast(self):
+        with patch("pcs_agent.tools.fetch",
+                   return_value=(self.WEATHER, "https://wttr.in/Columbia%2C%20Missouri?format=j1",
+                                 "text/plain", False)) as fetch:
+            result = self.runner.run("weather", {"place": "Columbia, Missouri"})
+        self.assertTrue(result["ok"])
+        self.assertIn("Columbia, Missouri, United States of America", result["summary"])
+        self.assertIn("Cloudy, 8°C (46°F)", result["summary"])
+        self.assertIn("high 9°C (48°F), low -1°C (30°F)", result["text"])
+        self.assertIn("Columbia%2C%20Missouri", fetch.call_args.args[0])
+
+    def test_weather_tool_says_when_the_service_answered_for_another_place(self):
+        other = self.WEATHER.replace("Columbia", "Portland").replace("Missouri", "Oregon")
+        with patch("pcs_agent.tools.fetch", return_value=(other, "https://wttr.in/Columbia?format=j1",
+                                                         "text/plain", False)):
+            result = self.runner.weather("Columbia, Missouri")
+        self.assertIn("Portland, Oregon, United States of America", result["summary"])
+        self.assertIn("not 'Columbia, Missouri'", result["summary"])
+        self.assertIn("does not match the name you gave", result["text"])
+
+    def test_weather_tool_refuses_an_unresolved_place(self):
+        with patch("pcs_agent.tools.fetch", return_value=(json.dumps({"nearest_area": [], "current_condition": []}),
+                                                         "https://wttr.in/Nowhere?format=j1", "text/plain", False)):
+            with self.assertRaisesRegex(RuntimeError, "did not recognise"):
+                self.runner.weather("Nowhere At All")
 
     def test_app_launcher_failure(self):
         exe = self.root / "app.exe"

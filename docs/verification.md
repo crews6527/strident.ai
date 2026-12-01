@@ -1,4 +1,4 @@
-# Verification: 3.3.18
+# Verification: 3.3.19
 
 Checks run November 30, 2026 (UTC) on Linux with CPython 3.12. Qt loaded offscreen here from a venv
 built from `requirements.txt`, with its system libraries extracted into a local directory, so the
@@ -6,11 +6,33 @@ GUI tests in `tests/test_ui.py` executed and the page sizes below were measured;
 Windows desktop, a real Ollama generation, the Tailscale phone path and the release tag itself were
 not exercised, and each is listed under [Not verified](#not-verified-here). Records for earlier
 builds are in [verification history](history/verification.md) and are not evidence for this
-release; the 3.3.15–3.3.17 checks listed below were re-run unchanged by the full suite on this
+release; the 3.3.15–3.3.18 checks listed below were re-run unchanged by the full suite on this
 tree.
 
 ## What changed in this release
 
+- (3.3.19) A weather question is answered by `wttr.in`, not a search engine. `weather_place` in
+  `pcs_agent/tools.py` recognises an explicit weather ask (`weather`, `forecast`, `rain`, `snow`,
+  `humid(ity)`, `wind`, `temperature in …`) and takes the place after the last `in`/`for`/`at`/`near`,
+  or from a `<place> weather` phrase, after dropping time words such as `today` or `this week`.
+  `live_data_request` returns the new `weather` tool instead of `search_web`; `ToolRunner.weather`
+  reads `?format=j1`, prints `nearest_area` as the resolved place with the current conditions and
+  today's high and low, and refuses a place it could not resolve. Measured against the real
+  endpoint from this machine: `What is the weather today in Columbia, Missouri?` routed to
+  `('weather', {'place': 'Columbia, Missouri'})` and the tool answered `Weather for Columbia,
+  Missouri, United States of America: Cloudy, 8°C (46°F).`, with `Resolved place: Columbia,
+  Missouri, United States of America (requested: Columbia, Missouri)`, humidity 60% and today's
+  high 9°C (48°F) / low -1°C (30°F). A stored payload that resolves Portland, Oregon for the same
+  request reports the different place instead of presenting it as the named one, and an empty
+  `nearest_area` raises the plain "did not recognise" message. `Write a weather report for my
+  product`, `Explain how temperature affects glue`, `Describe the weather in a caption`, `What does
+  the weather mean for my sales`, `open weather` and `What is the weather on
+  https://wttr.in/Columbia,MO?` keep their previous routes.
+- (3.3.19) A search with nothing usable stops. `ToolRunner.search_web` drops items whose URL is
+  empty and returns `ok: False` with `No usable web results were returned for '<query>'. Nothing
+  was written from the search.` instead of raising a generic endpoint error; the model loop then
+  returns `needs_attention` with that sentence after one model turn instead of asking the model
+  again, and the direct route's reply is the same sentence.
 - (3.3.18) `verify_manifest.py` checks an installed copy. Without a git checkout it reads the shipped
   `SHA256SUMS.txt` and compares the folder with it in both directions: `installed_problems` requires
   every listed file to be present and unchanged, and `present_files` requires every shipped file on
@@ -156,7 +178,7 @@ tree.
 | Check | Result |
 | --- | --- |
 | Named-site routing: `RoutingTests.test_named_sites_open_their_real_url`, `RoutingTests.test_unknown_names_still_need_registration`, `ToolTests.test_open_app_named_site_uses_default_browser`, `ToolTests.test_registered_app_wins_over_site_name` | 4 passed |
-| `tests.test_core` (routing, tools, runtime, inventory, including the live-data questions that stay with `search_web` or `read_web`, the writing, conversation and `open weather` cases that stay text-only, and a marked evidence reply for a two-step direct command) | 41 passed |
+| `tests.test_core` (routing, tools, runtime, inventory, including the weather questions that route to the weather endpoint with the place they name, the live-data questions that stay with `search_web` or `read_web`, the weather tool's resolved place, its different-place warning and its unresolved-place refusal, the writing, conversation and `open weather` cases that stay text-only, and a marked evidence reply for a two-step direct command) | 45 passed |
 | `tests.test_version` (version format, newest CHANGELOG entry, uniqueness/order, README heading, START-HERE banner) | 5 passed |
 | `tests.test_store` (PDF evidence and page mismatch, export escaping and fresh folders, symlinked export folder refused, native Instagram queue and holds with no script run, cross-post paths refused, JSON import dedupe and rollback, parallel writes, checkout 404 and unreachable link fail the audit and block export, browser challenge recorded without claiming a sale, probe records status/final URL/content type against a local server, spawned audit and history survive restart, the exported listing carries the website tags and `links.json` while the record stays plain, recording a published post writes `state.json` and drains the queue, unknown posts and private or non-URL links are refused without a write, a replacement URL keeps other records and names the URL it replaced, and the command and tool both route, and preparing refuses a wide card and a 31-hashtag caption while a 1080x1350 card passes with its measured dimensions, releasing a hold writes `released_at` and `release_note` and turns the post READY (repeating it is idempotent), unknown posts, posts not on hold and published posts are refused without a write, and the release command, tool and Store button route, a probe that cannot even run (a blocked or unresolvable address) is recorded as an issue with its reason rather than aborting the audit, and the spawned audit runs the real probe outside the test process) | 30 passed |
 | `tests.test_verify_manifest` (committed order, insertion, removal, checksum/missing/extra, untracked-file reporting, parse rejection, installed mode accepting a matching folder, naming altered/missing/unlisted files, ignoring history, caches and working data, `main` passing and failing without git, `--write` refused with no checkout) | 12 passed |
@@ -165,8 +187,8 @@ tree.
 | `tests.test_content` (Instagram draft is READY and prepares for upload, rerun keeps an edited caption and a hold, long descriptions trimmed to 2,200 characters, YouTube pack inside the workspace and within field limits, missing folder and foreign manifest refused, direct commands and schemas, card is a valid PNG, model rewrite used and capped, model failure and unselected model fall back to the template, rewritten caption keeps `caption.previous.txt`, YouTube rewrite keeps chapters, link and limit, unknown rewrite value refused, generated art replaces the placeholder, unavailable image service keeps the gradient with its reason, user art kept and the service not called, `image_art` uses `/sdapi/v1/txt2img` at 640×800 with no-text prompts, an invented page count is sent back once and the clean answer is kept, a second violation falls back to the template, numbers and prices from the record are allowed, a page count in words is checked, and the YouTube description falls back with its reason, channel links differ per channel with old UTMs replaced, drafts and `instagram_prepare` hand over the Instagram tags, a rewrite keeps exactly one tagged link, a plain link in a rewrite is upgraded, and the YouTube pack carries its own tags, the Instagram pre-flight checks: a real card and caption pass with their counts, a wrong aspect ratio, a non-JPEG/PNG file, a file over 8 MB, an unreadable image, an over-long caption, 31 hashtags and an empty media list are refused, six hashtags are a note, a carousel with mixed ratios is refused as it would be cropped, PNG and JPEG headers are read, and generated drafts report the checks) | 33 passed |
 | `tests.test_ui` (native console renders, setup banner only without a model, navigation, evidence survives cancel, clear finished, search links in commands and results, no duplicate direct reply, settings defaults, GUI to worker flow, store form to spawned PDF audit, memory review changes model context, the six Store page draft and queue buttons submit commands the parser routes and narrow to the selected product, the record button refuses a blank ID or a non-public link before submitting, and the Website, Coding and Agent teams pages are scroll areas at 1000×680, each at least its own minimum size, a routed `coding_error` failure prints one log line plus the final status while its evidence entry stays, and a successful `sandbox_status`/`coding_write`/`sandbox_tests` run keeps its path and test output in the pane instead of the console, a two-step marked reply is not printed after its tool lines, and an unmarked model reply is still printed) | 18 passed, offscreen Qt with the pinned `requirements.txt` versions |
 | `tests.test_compliance` (explicit commands bypass an unavailable model, target selection, route visible before model, negated requests not treated as tasks, local addresses refused, blocked website keeps the product audit, bounded batches, no fabricated completion, report write failures and symlinked reports, native UI to spawned worker to saved evidence) | 14 passed |
-| `tests.test_search_results` (direct search evidence without a model, a live-data question answered by `search_web` with no Ollama call, saved-evidence follow-up, copied completion follow-up, no saved search, internet check) | 6 passed |
-| Full suite, `python -m unittest discover -s tests` in a venv built from `requirements.txt` (Qt system libraries extracted locally without root, `QT_QPA_PLATFORM=offscreen`) | 369 tests, OK, 1 skipped |
+| `tests.test_search_results` (direct search evidence without a model, a live-data question answered by `search_web` with no Ollama call, a weather question answered by the weather endpoint with the place it names, an empty search reported without a model, the model loop stopping after one turn on a search with nothing usable, saved-evidence follow-up, copied completion follow-up, no saved search, internet check) | 9 passed |
+| Full suite, `python -m unittest discover -s tests` in a venv built from `requirements.txt` (Qt system libraries extracted locally without root, `QT_QPA_PLATFORM=offscreen`) | 376 tests, OK, 1 skipped |
 | `tests/tag_signature_smoke.ps1` (unsigned commit allowed and recorded, key without a signature refused, signature over other bytes refused, matching signature accepted, dry run reports it) | 5 cases passed under PowerShell 7.4.6 on Linux |
 | `windows-update` CI job (builds a v3.3.9 installation, applies this package with `Apply-Strident-Update.cmd`, checks the dropped files are pruned and `guard_strident.py --check` passes, then fails verification with a changed pin and checks the rollback restores every file and the previous `pyaes` version) | not run yet; the job was added in this release and its first result is the push that carries this page |
 | Manifest in a checkout: `verify_manifest.py` | "Mode: this is a git checkout…", "covers all 147 tracked source files", no missing, extra or mismatched entries |
@@ -211,7 +233,7 @@ was observed when this page was written, so 5.1 execution is unproven here.
 - **The release key**: no production key exists yet, so every package installs unsigned.
   Signature checking was exercised with a 2048-bit test key created for the tests, but no
   release has been signed and `Sign-Release.ps1` has not run (no PowerShell here).
-- **The tag**: `v3.3.18` does not exist yet. It is created and pushed by running
+- **The tag**: `v3.3.19` does not exist yet. It is created and pushed by running
   `Tag-Strident-Release.ps1` in a checkout where you can push.
 
 ## Reproduce these checks

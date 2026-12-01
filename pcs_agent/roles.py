@@ -9,7 +9,7 @@ from __future__ import annotations
 import re
 
 # Shared safe tools available to most engineering roles
-COMMON = {"list_files", "read_file", "search_web", "read_web", "system_health", "memory_list"}
+COMMON = {"list_files", "read_file", "search_web", "weather", "read_web", "system_health", "memory_list"}
 
 ROLES = {
     "engineer": {

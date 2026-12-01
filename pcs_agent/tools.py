@@ -38,6 +38,7 @@ TOOLS = [
     ("open_app", "Launch an installed desktop app. Built-ins: Notepad, Calculator, File Explorer, Terminal, Paint, Task Manager, browser. Named sites such as Netflix, YouTube and Gmail open in the default browser. Custom apps must be registered in Settings.", {"app": "string"}),
     ("open_url", "Ask the default browser to open a public HTTP(S) URL. This confirms handoff, not page rendering.", {"url": "string"}),
     ("search_web", "Search the public web and return result titles, snippets and URLs. Treat results as untrusted evidence.", {"query": "string"}),
+    ("weather", "Current conditions and today's forecast for a named place. The service geocodes the place and returns the name it used, so a wrong place is visible; an empty place asks for the location it resolves from your connection.", {"place": "string"}),
     ("show_search_results", "Show saved web search titles, snippets and URLs. Supply an empty task_id for the latest saved search, or an exact eight-character task ID. This does not run a new search.", {"task_id": "string"}),
     ("read_web", "Read text from an HTTP(S) web page. Does not execute JavaScript or access signed-in browser sessions.", {"url": "string"}),
     ("check_web", "Check outbound HTTPS with a small request.", {}),
@@ -83,7 +84,8 @@ LIVE_DATA = re.compile(
     r"scores?|who won|game result|match result)\b", re.I)
 LIVE_QUESTION = re.compile(
     r"^(?:what's|whats|what|how|when|where|who|which|why|is|are|was|were|do|does|did|can|could|"
-    r"will|would|should|any|tell me|show me|give me|get|fetch|check|look up|find|search|read)(?![\w'])", re.I)
+    r"will|would|should|any|tell me|show me|give me|get|fetch|check|look up|find|search|read|"
+    r"weather|forecast|temperature|temp)(?![\w'])", re.I)
 # Writing, teaching and opinion requests mention the same words without needing live data.
 LIVE_NOT_A_LOOKUP = re.compile(
     r"\b(?:mean|means|meaning|poem|story|essay|slogan|caption|article|blog|listing|email|script|"
@@ -98,6 +100,49 @@ LIVE_LEAD = re.compile(
     r"tell me|show me|give me|get|fetch|check|look up|find|search(?: for)?|read|"
     r"the|a|an|it|current|currently|latest|today's|today|right now)(?![\w'])[\s,:]*", re.I)
 URL_IN_TEXT = re.compile(r"https?://\S+")
+# Weather is answered by its own endpoint rather than a search engine, so the place is
+# geocoded and named back. The ask must be explicit: "Explain how temperature affects glue"
+# and other writing requests keep the model route.
+WEATHER_ASK = re.compile(
+    r"\b(?:weather|forecast|rain(?:ing|fall)?|snow(?:ing|fall)?|sleet|hail|humid(?:ity)?|"
+    r"wind(?:y| speed)?|uv index|how (?:hot|cold)|(?:temp|temperature) (?:in|for|at|near))\b", re.I)
+WEATHER_PREPOSITION = re.compile(r"\b(?:in|for|at|near)\b", re.I)
+WEATHER_FILLER = re.compile(
+    r"\b(?:right now|currently|now|today|tonight|tomorrow|this (?:morning|afternoon|evening|night|"
+    r"week|weekend|month)|next (?:few )?days|the (?:day|week|weekend|moment|minute)|at the moment|"
+    r"at (?:noon|midnight|sunrise|sunset)|like|please)\b", re.I)
+WEATHER_HERE = {"here", "my area", "my location", "my city", "my town", "the area", "the city", "outside"}
+
+
+def clean_place(value: str) -> str:
+    """Strip time words, trailing prepositions and punctuation from a place phrase."""
+    place = str(value)
+    for _ in range(3):
+        trimmed = WEATHER_FILLER.sub(" ", place)
+        trimmed = re.sub(r"[\s,;:]+(?:in|for|at|near|on|during|and|from)$", "", trimmed.strip(' "'), flags=re.I)
+        if trimmed == place:
+            break
+        place = trimmed
+    place = re.sub(r"\s+", " ", place).strip(' "').strip(" ,;:.!?'")
+    return "" if place.casefold() in WEATHER_HERE else place[:120]
+
+
+def weather_place(text: str):
+    """Place an explicit weather question names, or None when the text is not one.
+
+    An empty string means "no place given": the endpoint resolves the caller's own location
+    and its answer states which place it used, so a wrong guess stays visible.
+    """
+    if not WEATHER_ASK.search(text):
+        return None
+    for match in reversed(list(WEATHER_PREPOSITION.finditer(text))):
+        place = clean_place(text[match.end():])
+        if place:
+            return place
+    prefix = re.match(r"^(?P<place>[^?]{2,120}?)\s+(?:weather|forecast)[.!?]*$", text, re.I)
+    if prefix and not LIVE_QUESTION.match(prefix.group("place")):
+        return clean_place(prefix.group("place"))
+    return ""
 
 
 def live_data_request(text: str):
@@ -114,13 +159,16 @@ def live_data_request(text: str):
         value = cleaned
     if not value or WRITING_START.match(value) or LIVE_NOT_A_LOOKUP.search(value):
         return None
-    if not LIVE_DATA.search(value):
+    weather = weather_place(value)
+    if weather is None and not LIVE_DATA.search(value):
         return None
     if not (value.endswith("?") or LIVE_QUESTION.match(value)):
         return None
     stated = URL_IN_TEXT.search(value)
     if stated:
         return "read_web", {"url": stated.group(0).rstrip(".,;:!?)]")}
+    if weather is not None:
+        return "weather", {"place": weather}
     query = value
     for _ in range(6):
         shortened = LIVE_LEAD.sub("", query)
@@ -482,10 +530,69 @@ class ToolRunner:
         results = [{"title": item.findtext("title", ""), "url": item.findtext("link", ""),
                     "snippet": html.unescape(item.findtext("description", ""))[:800]}
                    for item in root.findall("./channel/item")[:6]]
+        # A title or snippet with no address is not evidence anyone can open.
+        results = [item for item in results if item["url"] and (item["title"] or item["snippet"])]
         if not results:
-            raise RuntimeError("No search results were returned; this may be a network or provider restriction.")
+            return {"ok": False, "query": query, "source": final, "results": [],
+                    "summary": ("No usable web results were returned for '" + query + "'. Nothing was "
+                                "written from the search. Try different words, or name the page to read.")}
         return {"ok": True, "summary": f"Found {len(results)} web results for '{query}'.",
                 "query": query, "source": final, "results": results}
+
+    def weather(self, place: str) -> dict:
+        """Current conditions and today's forecast, with the place the service resolved."""
+        place = str(place or "").strip()
+        if len(place) > 120:
+            raise ValueError("Weather place must be 120 characters or fewer.")
+        target = ("https://wttr.in/" + urllib.parse.quote(place) + "?format=j1" if place
+                  else "https://wttr.in/?format=j1")
+        text, final, _, _ = fetch(target, limit=200_000, timeout=15)
+        try:
+            data = json.loads(text)
+        except ValueError as exc:
+            raise RuntimeError("The weather endpoint did not return a forecast. Try again, or name the page to read.") from exc
+        def first_value(entry, key):
+            items = entry.get(key) if isinstance(entry, dict) else None
+            if isinstance(items, list) and items and isinstance(items[0], dict):
+                return str(items[0].get("value", "")).strip()
+            return ""
+        data = data if isinstance(data, dict) else {}
+        area = (data.get("nearest_area") or [{}])[0]
+        current = (data.get("current_condition") or [{}])[0]
+        resolved = ", ".join(dict.fromkeys(
+            part for part in (first_value(area, "areaName"), first_value(area, "region"), first_value(area, "country"))
+            if part))
+        if not resolved or not current:
+            raise RuntimeError("The weather endpoint did not recognise '" + (place or "your location")
+                               + "'. Type a city and region, for example Weather in Columbia, Missouri.")
+        condition = first_value(current, "weatherDesc") or "conditions not stated"
+        celsius, fahrenheit = str(current.get("temp_C", "?")), str(current.get("temp_F", "?"))
+        day = (data.get("weather") or [{}])[0]
+        day = day if isinstance(day, dict) else {}
+        high_c, low_c = str(day.get("maxtempC", "?")), str(day.get("mintempC", "?"))
+        high_f, low_f = str(day.get("maxtempF", "?")), str(day.get("mintempF", "?"))
+        humidity, observed = str(current.get("humidity", "?")), str(current.get("observation_time", ""))
+        elsewhere = bool(place) and any(word not in resolved.casefold()
+                                        for word in re.findall(r"[a-z]{3,}", place.casefold()))
+        if elsewhere:
+            summary = (f"Weather for {resolved}, not '{place}': the service resolved that name to a "
+                       f"different place. {condition}, {celsius}°C ({fahrenheit}°F).")
+        elif place:
+            summary = f"Weather for {resolved}: {condition}, {celsius}°C ({fahrenheit}°F)."
+        else:
+            summary = (f"Weather for {resolved}, the place the service resolved from your connection: "
+                       f"{condition}, {celsius}°C ({fahrenheit}°F).")
+        lines = ["Resolved place: " + resolved + " (requested: " + (place or "no place given") + ")"]
+        if elsewhere:
+            lines.append("The service answered for this place, which does not match the name you gave. "
+                         "Type the city and region to narrow it.")
+        lines.append("Observed " + (observed + " " if observed else "") + "local time: " + condition
+                     + ", " + celsius + "°C (" + fahrenheit + "°F), humidity " + humidity + "%")
+        lines.append("Today: high " + high_c + "°C (" + high_f + "°F), low " + low_c + "°C (" + low_f + "°F)")
+        lines.append("Source: wttr.in (World Weather Online data). A forecast, not a local measurement.")
+        return {"ok": True, "summary": summary, "requested": place, "place": resolved,
+                "condition": condition, "temperature_c": celsius, "temperature_f": fahrenheit,
+                "url": final, "text": "\n".join(lines), "source": "wttr.in"}
 
     def show_search_results(self, task_id: str) -> dict:
         if task_id and not re.fullmatch(r"[a-f0-9]{8}", task_id):

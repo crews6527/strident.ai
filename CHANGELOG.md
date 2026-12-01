@@ -6,6 +6,30 @@ and Check-Strident (`diagnose_install.py`) all read that constant. The newest en
 must match it — `tests/test_version.py` fails the build when they disagree — and each
 release is tagged `v<version>` in Git.
 
+## [3.3.19] - 2026-11-30
+
+- A weather question now goes to a weather endpoint that geocodes the place, not to a search
+  engine. `weather_place` in `pcs_agent/tools.py` recognises an explicit weather ask and takes the
+  place after the last `in`/`for`/`at`/`near` (or a `<place> weather` phrase), dropping time words
+  such as `today` or `this week`; `live_data_request` returns the new `weather` tool, which reads
+  `wttr.in`'s JSON report and names the place the service resolved. `What is the weather today in
+  Columbia, Missouri?` is sent as `place="Columbia, Missouri"` and answers `Weather for Columbia,
+  Missouri, United States of America: Cloudy, 8°C (46°F).` with today's high and low, instead of
+  returning another city's search result. A request with no place is resolved from the connection
+  and says which place it used; a resolution that is not the name given is reported rather than
+  presented as that place, and a place the service cannot resolve is refused with a plain message.
+- Writing and conversation keep the model: `Write a weather report for my product`, `Explain how
+  temperature affects glue`, `Describe the weather in a caption` and `What does the weather mean
+  for my sales` are unchanged, `open weather` still launches an app of that name, and a stated page
+  (`What is the weather on https://wttr.in/Columbia,MO?`) is still read directly.
+- A search that returns nothing usable says so and stops. `ToolRunner.search_web` drops items with
+  no URL and returns `ok: False` with "No usable web results were returned for '<query>'. Nothing
+  was written from the search. Try different words, or name the page to read." instead of a generic
+  endpoint error, and the model loop ends the task with that sentence rather than giving the model
+  another turn to answer from memory.
+- The build constant, this changelog, the README, START-HERE and the integrity manifest report
+  3.3.19.
+
 ## [3.3.18] - 2026-11-30
 
 - `verify_manifest.py` now works in an installed copy. Without a git checkout it reads the shipped

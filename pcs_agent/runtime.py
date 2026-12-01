@@ -285,6 +285,16 @@ def _execute(command, config, attachment, history, emit, metrics):
             emit({"kind": "tool", "name": name, "result": result})
             messages.append({"role": "tool", "tool_name": name,
                              "content": model_result(result, min(6000, max(1500, config['num_ctx'])))})
+        turned = evidence[-len(calls):]
+        emptied = [r for r in turned if r.get("tool") == "search_web" and not r.get("results")]
+        # A search that returned nothing usable must not become a model guess.
+        if emptied and not any(r.get("ok") is True for r in turned):
+            summary = ("The web search returned no usable results for '" + str(emptied[0].get("query", ""))[:200]
+                       + "'. Nothing was written from it. Search again with different words, or name the page to read.")
+            reply = evidence_reply(evidence)
+            return {"status": "needs_attention", "summary": summary, "reply": reply, "evidence": evidence,
+                    "history": [{"role": "user", "content": command[:3000]},
+                                {"role": "assistant", "content": reply[:6000]}]}
         stalled = 0 if new_work else stalled + 1
         if stalled >= 2:
             return {"status": "needs_attention", "summary": "Stopped after two model turns with no new tool work. Review the evidence and clarify the remaining step.",
