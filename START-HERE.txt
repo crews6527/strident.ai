@@ -1,4 +1,4 @@
-STRIDENT.AI 3.3.25 DESKTOP UPDATE
+STRIDENT.AI 3.3.26 DESKTOP UPDATE
 
 Windows: Install-Strident.cmd, then Launch-Strident.cmd.
 Mac: In Terminal, enter the extracted app folder, then run:
@@ -90,6 +90,9 @@ matching SHA256SUMS.sig, and stops instead of tagging an unsigned commit once a 
 as the dedicated signature step, instead of reporting SHA256SUMS.txt as out of date.
 3.3.25: A weather question the endpoint cannot resolve names the place it did not recognise,
 instead of failing with a bare HTTP 500; other service errors name their status.
+3.3.26: A weather question drops a trailing "Strident"/"Strident.AI" from the place, so
+"temp in columbia, missouri strident" asks for Columbia, Missouri instead of a name the
+weather endpoint cannot resolve.
 
 Releasing: run .\Tag-Strident-Release.ps1 -DryRun first, then .\Tag-Strident-Release.ps1.
 -DryRun reports the commit it would tag without creating or pushing a tag.

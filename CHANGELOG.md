@@ -6,6 +6,20 @@ and Check-Strident (`diagnose_install.py`) all read that constant. The newest en
 must match it — `tests/test_version.py` fails the build when they disagree — and each
 release is tagged `v<version>` in Git.
 
+## [3.3.26] - 2026-12-01
+
+- A weather question drops a trailing wake word from the place. `clean_place` in
+  `pcs_agent/tools.py` removed a leading `Strident`/`Strident.AI` address through `POLITE_PREFIX` but
+  nothing at the end, so `what is the current temp in columbia, missouri strident?` asked `wttr.in`
+  for `columbia, missouri strident` — the name that endpoint answers with HTTP 500 `location not
+  found`. `clean_place` now removes a trailing exact `Strident` or `Strident.AI`, with the separator
+  before it and an optional closing period, so the same question asks for `columbia, missouri` and
+  answers for Columbia, Missouri. A place that is only `Strident` becomes no place at all, which is
+  the existing path that uses the location this connection resolves and says so. Covered by
+  `tests.test_core.RoutingTests.test_weather_place_drops_a_trailing_wake_word`.
+- The build constant, this changelog, the README, START-HERE and the integrity manifest report
+  3.3.26.
+
 ## [3.3.25] - 2026-12-01
 
 - The weather tool names a place the endpoint cannot resolve. `wttr.in` answers HTTP 500 with

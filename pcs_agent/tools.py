@@ -121,6 +121,9 @@ WEATHER_FILLER = re.compile(
     r"week|weekend|month)|next (?:few )?days|the (?:day|week|weekend|moment|minute)|at the moment|"
     r"at (?:noon|midnight|sunrise|sunset)|like|please)\b", re.I)
 WEATHER_HERE = {"here", "my area", "my location", "my city", "my town", "the area", "the city", "outside"}
+# A wake word is addressed to the assistant, not part of the place: "temp in columbia,
+# missouri strident" must ask for Columbia, Missouri.
+WEATHER_WAKE_WORD = re.compile(r"(?:^|[\s,;:]+)strident(?:\.ai)?$", re.I)
 
 
 def clean_place(value: str) -> str:
@@ -133,6 +136,7 @@ def clean_place(value: str) -> str:
             break
         place = trimmed
     place = re.sub(r"\s+", " ", place).strip(' "').strip(" ,;:.!?'")
+    place = WEATHER_WAKE_WORD.sub("", place).strip(' "').strip(" ,;:.!?'")
     return "" if place.casefold() in WEATHER_HERE else place[:120]
 
 

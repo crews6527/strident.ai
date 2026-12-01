@@ -1,10 +1,10 @@
-# Desktop update (3.3.25)
+# Desktop update (3.3.26)
 
-See [Windows and Mac launch instructions and live acceptance checks](docs/desktop-recovery.md). A weather question the endpoint cannot resolve now says which place it did not recognise, instead of failing with a bare HTTP 500, described under [3.3.25 changes](#3325-changes); the 3.3.24 CI fix is under [3.3.24 changes](#3324-changes). Real model generation on your computer still requires live verification.
+See [Windows and Mac launch instructions and live acceptance checks](docs/desktop-recovery.md). A weather question no longer keeps a trailing wake word in the place, described under [3.3.26 changes](#3326-changes); the 3.3.25 weather fix is under [3.3.25 changes](#3325-changes). Real model generation on your computer still requires live verification.
 
 ## Build version
 
-The build identifies itself with `pcs_agent.__version__`. The console title, the task log, `apply_update.py` and Check-Strident (`diagnose_install.py`) read that constant rather than this page. [CHANGELOG.md](CHANGELOG.md) records every release, the current release is tagged `v3.3.25` in Git, and Check-Strident fails when the installed constant and the newest changelog entry disagree.
+The build identifies itself with `pcs_agent.__version__`. The console title, the task log, `apply_update.py` and Check-Strident (`diagnose_install.py`) read that constant rather than this page. [CHANGELOG.md](CHANGELOG.md) records every release, the current release is tagged `v3.3.26` in Git, and Check-Strident fails when the installed constant and the newest changelog entry disagree.
 
 ## Tag a release
 
@@ -19,8 +19,12 @@ Run `-DryRun` first: it resolves the same commit and reports it without creating
 
 It also checks the release signature first: a commit that carries `release_key.json` must carry a matching `SHA256SUMS.sig`, and the tag message records which key verified it, or that the commit is unsigned. Pass `-VerifySignature` to run only that check and exit 0 or 1 without creating or pushing anything; `tests\tag_signature_smoke.ps1` walks a scratch repository through unsigned, missing, stale and matching signatures so the refusal can be seen.
 
-No argument is needed, even when the branch tip is a later documentation commit: it reads the version from `pcs_agent/__init__.py`, then tags the commit that already carries tag `v3.3.25` or, when the tag is missing here, the newest commit that reports `__version__ = "3.3.25"` and carries a matching `SHA256SUMS.sig`. Before the first release key ships there is nothing to verify, so it falls back to the commit that set the version.
-It refuses to tag a commit whose build version differs, stops once the checkout ships `release_key.json` and no commit for the version has a valid signature (naming the commit it found and why), creates the annotated tag only when it is missing, pushes just `refs/tags/v3.3.25`, and confirms with `git ls-remote` that the remote reports the tag on that commit. Re-running it is safe: an existing tag is accepted only when it points at that commit, and a tag already published there is not pushed again. Pass `-Commit <sha>` (and `-Version` if the build file does not carry it yet) to tag a specific commit instead. It creates no GitHub release page and moves no branch.
+No argument is needed, even when the branch tip is a later documentation commit: it reads the version from `pcs_agent/__init__.py`, then tags the commit that already carries tag `v3.3.26` or, when the tag is missing here, the newest commit that reports `__version__ = "3.3.26"` and carries a matching `SHA256SUMS.sig`. Before the first release key ships there is nothing to verify, so it falls back to the commit that set the version.
+It refuses to tag a commit whose build version differs, stops once the checkout ships `release_key.json` and no commit for the version has a valid signature (naming the commit it found and why), creates the annotated tag only when it is missing, pushes just `refs/tags/v3.3.26`, and confirms with `git ls-remote` that the remote reports the tag on that commit. Re-running it is safe: an existing tag is accepted only when it points at that commit, and a tag already published there is not pushed again. Pass `-Commit <sha>` (and `-Version` if the build file does not carry it yet) to tag a specific commit instead. It creates no GitHub release page and moves no branch.
+
+## 3.3.26 changes
+
+A weather question no longer keeps a trailing wake word in the place. `clean_place` in `pcs_agent/tools.py` dropped a leading `Strident`/`Strident.AI` but nothing at the end, so `what is the current temp in columbia, missouri strident?` asked `wttr.in` for `columbia, missouri strident`, which that endpoint refuses as an unresolvable place. It now removes a trailing exact `Strident` or `Strident.AI` (with the separator before it and an optional closing period), so the question asks for `columbia, missouri` and answers for Columbia, Missouri; a place that is only `Strident` becomes no place, and the endpoint resolves the location from your connection and says which place it used.
 
 ## 3.3.25 changes
 

@@ -136,6 +136,18 @@ class RoutingTests(unittest.TestCase):
             with self.subTest(text=text):
                 self.assertEqual(direct_command(text), ("weather", {"place": place}))
 
+    def test_weather_place_drops_a_trailing_wake_word(self):
+        for text, place in (
+                ("What is the current temp in columbia, missouri strident?",
+                 "columbia, missouri"),
+                ("Strident what is the temp in columbia, missouri strident?",
+                 "columbia, missouri"),
+                ("What's the weather in Paris strident.ai?", "Paris"),
+                ("Weather for Columbia, Missouri, Strident.AI", "Columbia, Missouri"),
+                ("What is the temperature in Strident?", "")):
+            with self.subTest(text=text):
+                self.assertEqual(direct_command(text), ("weather", {"place": place}))
+
     def test_live_data_question_reads_a_stated_page(self):
         self.assertEqual(direct_command("What is the weather on https://wttr.in/Columbia,MO?"),
                          ("read_web", {"url": "https://wttr.in/Columbia,MO"}))

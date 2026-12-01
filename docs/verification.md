@@ -1,4 +1,4 @@
-# Verification: 3.3.25
+# Verification: 3.3.26
 
 Checks run December 1, 2026 (UTC) on Linux with CPython 3.12. Qt loaded offscreen here from a venv
 built from `requirements.txt`, with its system libraries extracted into a local directory, so the
@@ -6,11 +6,20 @@ GUI tests in `tests/test_ui.py` executed and the page sizes below were measured;
 Windows desktop, a real Ollama generation, the Tailscale phone path and the release tag itself were
 not exercised, and each is listed under [Not verified](#not-verified-here). Records for earlier
 builds are in [verification history](history/verification.md) and are not evidence for this
-release; the 3.3.15–3.3.24 checks listed below were re-run unchanged by the full suite on this
+release; the 3.3.15–3.3.25 checks listed below were re-run unchanged by the full suite on this
 tree.
 
 ## What changed in this release
 
+- (3.3.26) A weather question drops a trailing wake word from the place. `clean_place` removed a
+  leading `Strident`/`Strident.AI` through `POLITE_PREFIX` but kept one at the end, so `what is the
+  current temp in columbia, missouri strident?` asked `wttr.in` for `columbia, missouri strident`,
+  the name measured at 3.3.25 as HTTP 500 `location not found`. `clean_place` now removes a trailing
+  exact `Strident` or `Strident.AI` with the separator before it, so `direct_command` returns
+  `('weather', {'place': 'columbia, missouri'})` for that question and `('weather', {'place':
+  'Paris'})` for `What's the weather in Paris strident.ai?`; a place that is only `Strident` returns
+  the empty place that uses the location this connection resolves. Covered by
+  `tests.test_core.RoutingTests.test_weather_place_drops_a_trailing_wake_word`.
 - (3.3.25) A weather question naming a place the endpoint cannot resolve says so. Measured with
   `curl -m 25` on 2026-12-01: `https://wttr.in/columbia%2C%20missouri%20stirdent?format=j1` (the
   place the 3.3.21 session extracted from `what is the current temp in columbia, missouri
