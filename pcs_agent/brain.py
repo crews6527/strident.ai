@@ -7,6 +7,7 @@ from .tools import direct_command
 
 
 READ_ONLY = {"help", "search_web", "weather", "show_search_results", "read_web", "check_web",
+             "local_time", "local_date", "calculate", "convert_units",
              "store_website", "list_files", "read_file", "instagram_queue",
              "store_products", "memory_list", "website_audit", "website_links"}
 SIDE_EFFECTS = {"open_app", "open_url", "instagram_prepare", "instagram_drafts", "instagram_record",
@@ -29,6 +30,9 @@ def tool_names(command):
         names.update({"search_web", "read_web", "show_search_results"})
     if re.search(r"\b(?:weather|forecast|temperature|temp|rain|raining|snow|humidity)\b", text):
         names.add("weather")
+    if re.search(r"\b(?:time|date|clock|convert|calculate|arithmetic|kilometres?|kilometers?|"
+                 r"miles?|pounds?|celsius|fahrenheit)\b", text):
+        names.update({"local_time", "local_date", "calculate", "convert_units"})
     if re.search(r"\b(?:product|products|listing|listings|gumroad|store|store_products|store_audit|store_save_draft)\b", text):
         names.update({"store_products", "store_audit", "store_save_draft", "store_export_listing", "gumroad_products", "store_website"})
     if re.search(r"\b(?:memory|remember|preferences|saved|forget)\b", text):

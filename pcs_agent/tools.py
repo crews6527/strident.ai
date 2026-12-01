@@ -1,7 +1,10 @@
 from __future__ import annotations
+import ast
 import html
 import ipaddress
 import json
+import math
+import operator
 import os
 import platform
 import re
@@ -13,6 +16,7 @@ import urllib.parse
 import urllib.request
 import webbrowser
 import xml.etree.ElementTree as ET
+from datetime import datetime
 from html.parser import HTMLParser
 from pathlib import Path
 
@@ -39,6 +43,10 @@ TOOLS = [
     ("open_url", "Ask the default browser to open a public HTTP(S) URL. This confirms handoff, not page rendering.", {"url": "string"}),
     ("search_web", "Search the public web and return result titles, snippets and URLs. Treat results as untrusted evidence.", {"query": "string"}),
     ("weather", "Current conditions and today's forecast for a named place. The service geocodes the place and returns the name it used, so a wrong place is visible; an empty place asks for the location it resolves from your connection.", {"place": "string"}),
+    ("local_time", "The current time and date from this computer's clock. It does not know another city's time zone.", {}),
+    ("local_date", "Today's date and weekday from this computer's clock.", {}),
+    ("calculate", "Evaluate plain arithmetic with numbers only: + - * / // % ** and parentheses. No names, variables or functions.", {"expression": "string"}),
+    ("convert_units", "Convert a number between units of the same kind: length, mass, volume, time or temperature.", {"value": "string", "from_unit": "string", "to_unit": "string"}),
     ("show_search_results", "Show saved web search titles, snippets and URLs. Supply an empty task_id for the latest saved search, or an exact eight-character task ID. This does not run a new search.", {"task_id": "string"}),
     ("read_web", "Read text from an HTTP(S) web page. Does not execute JavaScript or access signed-in browser sessions.", {"url": "string"}),
     ("check_web", "Check outbound HTTPS with a small request.", {}),
@@ -179,6 +187,173 @@ def live_data_request(text: str):
     return "search_web", {"query": query[:500]}
 
 
+# Local facts: this computer's clock, plain arithmetic and unit conversion. They are answered
+# from local code, so they never reach the model or a web search.
+ARITHMETIC_LEAD = re.compile(
+    r"^(?:what(?:'s|s| is)|whats|how much is|calculate|compute|work out|evaluate|solve)\s+", re.I)
+ARITHMETIC_WORDS = ((r"\bplus\b", "+"), (r"\bminus\b", "-"), (r"\btimes\b", "*"),
+                    (r"\bmultiplied by\b", "*"), (r"\bdivided by\b", "/"), (r"\bover\b", "/"),
+                    (r"\bto the power of\b", "**"), (r"\bsquared\b", "**2"), (r"\bcubed\b", "**3"))
+PERCENT_OF = re.compile(r"(\d+(?:\.\d+)?)\s*(?:%|percent)\s+of\s+", re.I)
+ARITHMETIC_ONLY = re.compile(r"[\d\s.+\-*/()]+")
+CONVERT = re.compile(
+    r"(?:(?:what(?:'s|s| is)|convert|change|turn)\s+)?(?P<value>-?\d+(?:\.\d+)?)"
+    r"(?:\s*(?:°|degrees?|deg))?\s*(?P<from>[a-z]+)"
+    r"(?:\s*(?:°|degrees?|deg))?\s+(?:to|into|in)\s+(?:°|degrees?|deg\s+)?(?P<to>[a-z]+)", re.I)
+HOW_MANY = re.compile(
+    r"how many\s+(?P<to>[a-z]+)\s+(?:(?:is|are)(?:\s+there)?(?:\s+in)?|in)\s+"
+    r"(?P<value>-?\d+(?:\.\d+)?)(?:\s*(?:°|degrees?|deg))?\s*(?P<from>[a-z]+)", re.I)
+_BINARY_OPERATORS = {ast.Add: operator.add, ast.Sub: operator.sub, ast.Mult: operator.mul,
+                     ast.Div: operator.truediv, ast.FloorDiv: operator.floordiv,
+                     ast.Mod: operator.mod, ast.Pow: operator.pow}
+_UNARY_OPERATORS = {ast.UAdd: operator.pos, ast.USub: operator.neg}
+UNITS = {}
+TEMPERATURES = {'c': 'c', 'celsius': 'c', 'centigrade': 'c', 'f': 'f', 'fahrenheit': 'f',
+                'k': 'k', 'kelvin': 'k'}
+
+
+def _units(kind, factor, *names):
+    for name in names:
+        UNITS[name] = (kind, factor)
+
+
+# Factors are relative to the base unit of each kind: metre, gram, litre, second.
+_units('length', 0.001, 'mm', 'millimetre', 'millimetres', 'millimeter', 'millimeters')
+_units('length', 0.01, 'cm', 'centimetre', 'centimetres', 'centimeter', 'centimeters')
+_units('length', 1.0, 'm', 'metre', 'metres', 'meter', 'meters')
+_units('length', 1000.0, 'km', 'kilometre', 'kilometres', 'kilometer', 'kilometers')
+_units('length', 0.0254, 'in', 'inch', 'inches')
+_units('length', 0.3048, 'ft', 'foot', 'feet')
+_units('length', 0.9144, 'yd', 'yard', 'yards')
+_units('length', 1609.344, 'mi', 'mile', 'miles')
+_units('mass', 0.001, 'mg', 'milligram', 'milligrams')
+_units('mass', 1.0, 'g', 'gram', 'grams')
+_units('mass', 1000.0, 'kg', 'kilogram', 'kilograms')
+_units('mass', 28.349523125, 'oz', 'ounce', 'ounces')
+_units('mass', 453.59237, 'lb', 'lbs', 'pound', 'pounds')
+_units('mass', 6350.29318, 'st', 'stone', 'stones')
+_units('volume', 0.001, 'ml', 'millilitre', 'millilitres', 'milliliter', 'milliliters')
+_units('volume', 1.0, 'l', 'litre', 'litres', 'liter', 'liters')
+_units('volume', 0.00492892159375, 'tsp', 'teaspoon', 'teaspoons')
+_units('volume', 0.01478676478125, 'tbsp', 'tablespoon', 'tablespoons')
+_units('volume', 0.2365882365, 'cup', 'cups')
+_units('volume', 0.473176473, 'pint', 'pints')
+_units('volume', 0.946352946, 'quart', 'quarts')
+_units('volume', 3.785411784, 'gal', 'gallon', 'gallons')
+_units('time', 1.0, 's', 'sec', 'secs', 'second', 'seconds')
+_units('time', 60.0, 'min', 'mins', 'minute', 'minutes')
+_units('time', 3600.0, 'h', 'hr', 'hrs', 'hour', 'hours')
+_units('time', 86400.0, 'd', 'day', 'days')
+_units('time', 604800.0, 'week', 'weeks')
+
+
+def number_text(value) -> str:
+    """A short plain number: no exponent and no trailing zeros."""
+    value = round(float(value), 6)
+    if value.is_integer():
+        return str(int(value))
+    return f'{value:.6f}'.rstrip('0').rstrip('.')
+
+
+def utc_offset(moment) -> str:
+    """UTC offset such as UTC-06:00 for an aware datetime."""
+    offset = moment.strftime('%z')
+    return f'UTC{offset[:3]}:{offset[3:]}' if len(offset) == 5 else 'UTC'
+
+
+def evaluate_expression(expression):
+    """Value of plain arithmetic; names, calls, attributes and huge powers are refused."""
+    try:
+        tree = ast.parse(str(expression), mode='eval')
+    except SyntaxError as exc:
+        raise ValueError('That is not a plain arithmetic expression.') from exc
+    def walk(node, depth=0):
+        if depth > 20:
+            raise ValueError('That expression is nested too deeply.')
+        if isinstance(node, ast.Expression):
+            return walk(node.body, depth)
+        if (isinstance(node, ast.Constant) and isinstance(node.value, (int, float))
+                and not isinstance(node.value, bool)):
+            return node.value
+        if isinstance(node, ast.UnaryOp) and type(node.op) in _UNARY_OPERATORS:
+            return _UNARY_OPERATORS[type(node.op)](walk(node.operand, depth + 1))
+        if isinstance(node, ast.BinOp) and type(node.op) in _BINARY_OPERATORS:
+            left, right = walk(node.left, depth + 1), walk(node.right, depth + 1)
+            if isinstance(node.op, ast.Pow) and abs(right) > 64:
+                raise ValueError('Only powers up to 64 are supported.')
+            return _BINARY_OPERATORS[type(node.op)](left, right)
+        raise ValueError('Only numbers and + - * / // % ** are supported.')
+    try:
+        value = walk(tree)
+    except ZeroDivisionError as exc:
+        raise ValueError('Division by zero.') from exc
+    if isinstance(value, complex) or not math.isfinite(value) or abs(value) > 1e15:
+        raise ValueError('The result is too large or not a real number.')
+    return value
+
+
+def convert_value(value, from_unit, to_unit):
+    """Convert between units of the same kind; raises ValueError otherwise."""
+    source, target = str(from_unit).strip().casefold(), str(to_unit).strip().casefold()
+    if source in TEMPERATURES and target in TEMPERATURES:
+        kelvin = {'c': value + 273.15, 'f': (value - 32) * 5 / 9 + 273.15,
+                  'k': value}[TEMPERATURES[source]]
+        if kelvin < 0:
+            raise ValueError('That is below absolute zero.')
+        return {'c': kelvin - 273.15, 'f': (kelvin - 273.15) * 9 / 5 + 32,
+                'k': kelvin}[TEMPERATURES[target]]
+    if source not in UNITS or target not in UNITS:
+        raise ValueError('Unknown unit. Use length, mass, volume or time units such as km, miles, '
+                         'kg, pounds, litres or hours.')
+    if UNITS[source][0] != UNITS[target][0]:
+        raise ValueError('Convert between units of the same kind, such as kilometres and miles.')
+    return value * UNITS[source][1] / UNITS[target][1]
+
+
+def arithmetic_request(text: str):
+    """Expression for a plain arithmetic request, or None."""
+    value = ARITHMETIC_LEAD.sub('', text.strip()).strip().rstrip('?.! ').strip()
+    if not value or not re.search(r'\d', value):
+        return None
+    value = re.sub(r'\bx\b', '*', value, flags=re.I)
+    for word, symbol in ARITHMETIC_WORDS:
+        value = re.sub(word, symbol, value, flags=re.I)
+    value = PERCENT_OF.sub(r'(\1/100)*', value)
+    value = value.replace('^', '**')
+    value = re.sub(r'\s+', ' ', value).strip()
+    if not ARITHMETIC_ONLY.fullmatch(value) or not re.search(r'[+\-*/%]', value):
+        return None
+    return value[:200]
+
+
+def local_fact_request(text: str):
+    """Time, date, arithmetic or unit conversion answered here, or None.
+
+    A place or another time zone is not answered from this computer's clock: "what time is
+    it in Tokyo" keeps its model route rather than being reported as local time.
+    """
+    value = str(text).strip().rstrip('?.! ').strip()
+    if not value:
+        return None
+    bare = re.sub(r'^(?:please\s+|strident(?:\.ai)?[, ]+|(?:can|could|would|will) you\s+(?:please\s+)?)',
+                  '', value, flags=re.I).strip()
+    lower = bare.casefold()
+    if re.fullmatch(r"(?:what(?:'s|s| is)? (?:the )?time|what time is it|current time|tell me the time)"
+                    r"(?: now| today)?", lower):
+        return 'local_time', {}
+    if re.fullmatch(r"(?:what(?:'s|s| is)? (?:today'?s? )?date|what date is it|what day is (?:it|today)|"
+                    r"today'?s date|current date)(?: today)?", lower):
+        return 'local_date', {}
+    for pattern in (HOW_MANY, CONVERT):
+        match = pattern.fullmatch(bare)
+        if match:
+            return 'convert_units', {'value': match.group('value'),
+                                     'from_unit': match.group('from').casefold(),
+                                     'to_unit': match.group('to').casefold()}
+    expression = arithmetic_request(bare)
+    return ('calculate', {'expression': expression}) if expression else None
+
+
 def direct_command(text: str):
     """Only full, unambiguous matches bypass the model. Never discard trailing tasks."""
     text = re.sub(r"^(?:please|can you(?: please)?|could you(?: please)?|would you(?: please)?)\s+(?=(?:open|launch|run|start|read|check|list|show|help)\b)",
@@ -203,6 +378,9 @@ def direct_command(text: str):
         clean, re.I)
     if followup:
         return "show_search_results", {"task_id": (followup.group("task_id") or "").casefold()}
+    local = local_fact_request(clean)
+    if local:
+        return local
     if lower in {"help", "/help", "what can you do", "show tools"}:
         return "help", {}
     if lower in {"check my internet connection", "check internet", "check web", "can you access the web"}:
@@ -593,6 +771,27 @@ class ToolRunner:
         return {"ok": True, "summary": summary, "requested": place, "place": resolved,
                 "condition": condition, "temperature_c": celsius, "temperature_f": fahrenheit,
                 "url": final, "text": "\n".join(lines), "source": "wttr.in"}
+
+    def local_time(self) -> dict:
+        now = datetime.now().astimezone()
+        zone, offset = (now.tzname() or 'local time').strip(), utc_offset(now)
+        label = offset if zone.upper() in {'UTC', 'GMT'} else zone + ' ' + offset
+        return {"ok": True, "summary": f"It is {now:%H:%M} on {now:%A, %d %B %Y} ({label}), from this computer's clock."}
+
+    def local_date(self) -> dict:
+        now = datetime.now().astimezone()
+        return {"ok": True, "summary": f"Today is {now:%A, %d %B %Y} ({now:%Y-%m-%d}), from this computer's clock."}
+
+    def calculate(self, expression: str) -> dict:
+        value = evaluate_expression(expression)
+        return {"ok": True, "summary": f"{expression} = {number_text(value)}"}
+
+    def convert_units(self, value: str, from_unit: str, to_unit: str) -> dict:
+        amount = float(str(value).strip())
+        if not math.isfinite(amount):
+            raise ValueError("Use a finite number to convert.")
+        converted = convert_value(amount, from_unit, to_unit)
+        return {"ok": True, "summary": f"{number_text(amount)} {from_unit} = {number_text(converted)} {to_unit}"}
 
     def show_search_results(self, task_id: str) -> dict:
         if task_id and not re.fullmatch(r"[a-f0-9]{8}", task_id):

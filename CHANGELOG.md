@@ -6,6 +6,27 @@ and Check-Strident (`diagnose_install.py`) all read that constant. The newest en
 must match it — `tests/test_version.py` fails the build when they disagree — and each
 release is tagged `v<version>` in Git.
 
+## [3.3.21] - 2026-11-30
+
+- Local facts are answered from this computer. `local_fact_request` in `pcs_agent/tools.py`
+  routes `What time is it?`, `What's today's date?` and `What day is it?` to the new `local_time`
+  and `local_date` tools, which read the system clock and name the zone and UTC offset:
+  `It is 23:49 on Monday, 30 November 2026 (UTC+00:00), from this computer's clock.`
+- Plain arithmetic goes to `calculate`. `arithmetic_request` normalises `plus`, `minus`, `times`,
+  `multiplied by`, `divided by`, `x`, `^`, `squared`/`cubed` and `15% of 80`; `evaluate_expression`
+  parses the result with `ast` and accepts only numbers, parentheses, unary signs and
+  `+ - * / // % **`, refusing names, calls, attributes, powers above 64, division by zero and
+  results above 1e15.
+- Unit conversion goes to `convert_units` for length, mass, volume, time and temperature, so
+  `Convert 10 km to miles`, `How many miles is 10 km?` and `100 c in f` are answered locally. Units
+  must be of the same kind, an unknown unit is refused, and a temperature below absolute zero is
+  refused.
+- These four read-only tools are offered to the model as an alternative to guessing, and the direct
+  route answers with no model call and no web request. A question that names another place, such as
+  `What time is it in Tokyo?`, is not answered from the local clock and keeps its model route.
+- The build constant, this changelog, the README, START-HERE and the integrity manifest report
+  3.3.21.
+
 ## [3.3.20] - 2026-11-30
 
 - `Apply-Strident-Update.cmd` no longer runs the full suite and the model diagnostic after

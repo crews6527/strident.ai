@@ -1,4 +1,4 @@
-# Verification: 3.3.20
+# Verification: 3.3.21
 
 Checks run November 30, 2026 (UTC) on Linux with CPython 3.12. Qt loaded offscreen here from a venv
 built from `requirements.txt`, with its system libraries extracted into a local directory, so the
@@ -6,11 +6,27 @@ GUI tests in `tests/test_ui.py` executed and the page sizes below were measured;
 Windows desktop, a real Ollama generation, the Tailscale phone path and the release tag itself were
 not exercised, and each is listed under [Not verified](#not-verified-here). Records for earlier
 builds are in [verification history](history/verification.md) and are not evidence for this
-release; the 3.3.15–3.3.19 checks listed below were re-run unchanged by the full suite on this
+release; the 3.3.15–3.3.20 checks listed below were re-run unchanged by the full suite on this
 tree.
 
 ## What changed in this release
 
+- (3.3.21) Local facts are answered from this computer, not the model or a search.
+  `local_fact_request` routes `What time is it?` and `What's the time now?` to `local_time`,
+  `What's today's date?` and `What day is it?` to `local_date`, which read the system clock and
+  name the zone and UTC offset. `arithmetic_request` normalises `plus`, `minus`, `times`,
+  `multiplied by`, `divided by`, `x`, `^`, `squared`/`cubed` and `15% of 80`, and
+  `evaluate_expression` parses the result with `ast`, accepting only numbers, parentheses, unary
+  signs and `+ - * / // % **` — names, calls, attributes, powers above 64, division by zero and
+  results above 1e15 are refused. `convert_units` converts length, mass, volume, time and
+  temperature from a factor table, refusing units of different kinds, unknown units and
+  temperatures below absolute zero. Measured through `execute` with `fetch` and `Ollama` patched
+  to fail: `What time is it?` → `complete | direct | It is 23:49 on Monday, 30 November 2026
+  (UTC+00:00), from this computer's clock.`; `What is 17 times 23?` → `17 * 23 = 391`;
+  `How many pounds is 2 kg?` → `2 kg = 4.409245 pounds`. The routing test covers ten phrasings,
+  each equal to its expected tool and never `search_web`, and `live_data_request` returns None for
+  every one of them. `What time is it in Tokyo?` is not answered from the local clock and keeps its
+  model route.
 - (3.3.20) An update no longer runs the full suite and the model diagnostic after copying.
   `apply_update.verify` installs the pinned dependencies, runs `guard_strident.py --integrity`, an
   import smoke test of `main` and the agent modules, and one headless direct command
@@ -198,7 +214,7 @@ tree.
 | Check | Result |
 | --- | --- |
 | Named-site routing: `RoutingTests.test_named_sites_open_their_real_url`, `RoutingTests.test_unknown_names_still_need_registration`, `ToolTests.test_open_app_named_site_uses_default_browser`, `ToolTests.test_registered_app_wins_over_site_name` | 4 passed |
-| `tests.test_core` (routing, tools, runtime, inventory, including the weather questions that route to the weather endpoint with the place they name, the live-data questions that stay with `search_web` or `read_web`, the weather tool's resolved place, its different-place warning and its unresolved-place refusal, the writing, conversation and `open weather` cases that stay text-only, and a marked evidence reply for a two-step direct command) | 45 passed |
+| `tests.test_core` (routing, tools, runtime, inventory, including the local facts that route to the clock, calculator and converter with no search or model, the calculator's refusal of names, calls, huge powers, division by zero and huge results, unit conversion of length, mass and temperature with its same-kind, unknown-unit and absolute-zero refusals, the system-clock summaries, the weather questions that route to the weather endpoint with the place they name, the live-data questions that stay with `search_web` or `read_web`, the weather tool's resolved place, its different-place warning and its unresolved-place refusal, the writing, conversation and `open weather` cases that stay text-only, and a marked evidence reply for a two-step direct command) | 50 passed |
 | `tests.test_version` (version format, newest CHANGELOG entry, uniqueness/order, README heading, START-HERE banner) | 5 passed |
 | `tests.test_store` (PDF evidence and page mismatch, export escaping and fresh folders, symlinked export folder refused, native Instagram queue and holds with no script run, cross-post paths refused, JSON import dedupe and rollback, parallel writes, checkout 404 and unreachable link fail the audit and block export, browser challenge recorded without claiming a sale, probe records status/final URL/content type against a local server, spawned audit and history survive restart, the exported listing carries the website tags and `links.json` while the record stays plain, recording a published post writes `state.json` and drains the queue, unknown posts and private or non-URL links are refused without a write, a replacement URL keeps other records and names the URL it replaced, and the command and tool both route, and preparing refuses a wide card and a 31-hashtag caption while a 1080x1350 card passes with its measured dimensions, releasing a hold writes `released_at` and `release_note` and turns the post READY (repeating it is idempotent), unknown posts, posts not on hold and published posts are refused without a write, and the release command, tool and Store button route, a probe that cannot even run (a blocked or unresolvable address) is recorded as an issue with its reason rather than aborting the audit, and the spawned audit runs the real probe outside the test process) | 30 passed |
 | `tests.test_verify_manifest` (committed order, insertion, removal, checksum/missing/extra, untracked-file reporting, parse rejection, installed mode accepting a matching folder, naming altered/missing/unlisted files, ignoring history, caches and working data, `main` passing and failing without git, `--write` refused with no checkout) | 12 passed |
@@ -208,7 +224,7 @@ tree.
 | `tests.test_ui` (native console renders, setup banner only without a model, navigation, evidence survives cancel, clear finished, search links in commands and results, no duplicate direct reply, settings defaults, GUI to worker flow, store form to spawned PDF audit, memory review changes model context, the six Store page draft and queue buttons submit commands the parser routes and narrow to the selected product, the record button refuses a blank ID or a non-public link before submitting, and the Website, Coding and Agent teams pages are scroll areas at 1000×680, each at least its own minimum size, a routed `coding_error` failure prints one log line plus the final status while its evidence entry stays, and a successful `sandbox_status`/`coding_write`/`sandbox_tests` run keeps its path and test output in the pane instead of the console, a two-step marked reply is not printed after its tool lines, and an unmarked model reply is still printed) | 18 passed, offscreen Qt with the pinned `requirements.txt` versions |
 | `tests.test_compliance` (explicit commands bypass an unavailable model, target selection, route visible before model, negated requests not treated as tasks, local addresses refused, blocked website keeps the product audit, bounded batches, no fabricated completion, report write failures and symlinked reports, native UI to spawned worker to saved evidence) | 14 passed |
 | `tests.test_search_results` (direct search evidence without a model, a live-data question answered by `search_web` with no Ollama call, a weather question answered by the weather endpoint with the place it names, an empty search reported without a model, the model loop stopping after one turn on a search with nothing usable, saved-evidence follow-up, copied completion follow-up, no saved search, internet check) | 9 passed |
-| Full suite, `python -m unittest discover -s tests` in a venv built from `requirements.txt` (Qt system libraries extracted locally without root, `QT_QPA_PLATFORM=offscreen`) | 381 tests, OK, 1 skipped |
+| Full suite, `python -m unittest discover -s tests` in a venv built from `requirements.txt` (Qt system libraries extracted locally without root, `QT_QPA_PLATFORM=offscreen`) | 386 tests, OK, 1 skipped |
 | `tests/tag_signature_smoke.ps1` (unsigned commit allowed and recorded, key without a signature refused, signature over other bytes refused, matching signature accepted, dry run reports it) | 5 cases passed under PowerShell 7.4.6 on Linux |
 | `windows-update` CI job (builds a v3.3.9 installation, applies this package with `Apply-Strident-Update.cmd`, checks the dropped files are pruned and `guard_strident.py --check` passes, then copies a package whose `pcs_agent/runtime.py` raises on import with a changed `pyaes` pin and checks the rollback restores every file and the previous `pyaes` version) | not run in this session; the job runs on every push |
 | Manifest in a checkout: `verify_manifest.py` | "Mode: this is a git checkout…", "covers all 147 tracked source files", no missing, extra or mismatched entries |
@@ -253,7 +269,7 @@ was observed when this page was written, so 5.1 execution is unproven here.
 - **The release key**: no production key exists yet, so every package installs unsigned.
   Signature checking was exercised with a 2048-bit test key created for the tests, but no
   release has been signed and `Sign-Release.ps1` has not run (no PowerShell here).
-- **The tag**: `v3.3.20` does not exist yet. It is created and pushed by running
+- **The tag**: `v3.3.21` does not exist yet. It is created and pushed by running
   `Tag-Strident-Release.ps1` in a checkout where you can push.
 
 ## Reproduce these checks

@@ -1,10 +1,10 @@
-# Desktop update (3.3.20)
+# Desktop update (3.3.21)
 
-See [Windows and Mac launch instructions and live acceptance checks](docs/desktop-recovery.md). An update checks the copied files, imports and one direct command instead of the whole test suite, and it offers to close a running Strident before it copies. The 3.3.19 change is described under [3.3.19 changes](#3319-changes). Real model generation on your computer still requires live verification.
+See [Windows and Mac launch instructions and live acceptance checks](docs/desktop-recovery.md). The time, today's date, plain arithmetic and unit conversion are now answered from this computer's clock and a calculator, so they never reach the model or a web search. The 3.3.20 updater change is described under [3.3.20 changes](#3320-changes). Real model generation on your computer still requires live verification.
 
 ## Build version
 
-The build identifies itself with `pcs_agent.__version__`. The console title, the task log, `apply_update.py` and Check-Strident (`diagnose_install.py`) read that constant rather than this page. [CHANGELOG.md](CHANGELOG.md) records every release, the current release is tagged `v3.3.20` in Git, and Check-Strident fails when the installed constant and the newest changelog entry disagree.
+The build identifies itself with `pcs_agent.__version__`. The console title, the task log, `apply_update.py` and Check-Strident (`diagnose_install.py`) read that constant rather than this page. [CHANGELOG.md](CHANGELOG.md) records every release, the current release is tagged `v3.3.21` in Git, and Check-Strident fails when the installed constant and the newest changelog entry disagree.
 
 ## Tag a release
 
@@ -19,8 +19,12 @@ Run `-DryRun` first: it resolves the same commit and reports it without creating
 
 It also checks the release signature first: a commit that carries `release_key.json` must carry a matching `SHA256SUMS.sig`, and the tag message records which key verified it, or that the commit is unsigned. Pass `-VerifySignature` to run only that check and exit 0 or 1 without creating or pushing anything; `tests\tag_signature_smoke.ps1` walks a scratch repository through unsigned, missing, stale and matching signatures so the refusal can be seen.
 
-No argument is needed, even when the branch tip is a later documentation commit: it reads the version from `pcs_agent/__init__.py`, then tags the commit that already carries tag `v3.3.20` or, when the tag is missing here, the commit that set `__version__ = "3.3.20"`.
-It refuses to tag a commit whose build version differs, creates the annotated tag only when it is missing, pushes just `refs/tags/v3.3.20`, and confirms with `git ls-remote` that the remote reports the tag on that commit. Re-running it is safe: an existing tag is accepted only when it points at that commit, and a tag already published there is not pushed again. Pass `-Commit <sha>` (and `-Version` if the build file does not carry it yet) to tag a specific commit instead. It creates no GitHub release page and moves no branch.
+No argument is needed, even when the branch tip is a later documentation commit: it reads the version from `pcs_agent/__init__.py`, then tags the commit that already carries tag `v3.3.21` or, when the tag is missing here, the commit that set `__version__ = "3.3.21"`.
+It refuses to tag a commit whose build version differs, creates the annotated tag only when it is missing, pushes just `refs/tags/v3.3.21`, and confirms with `git ls-remote` that the remote reports the tag on that commit. Re-running it is safe: an existing tag is accepted only when it points at that commit, and a tag already published there is not pushed again. Pass `-Commit <sha>` (and `-Version` if the build file does not carry it yet) to tag a specific commit instead. It creates no GitHub release page and moves no branch.
+
+## 3.3.21 changes
+
+Local facts are answered here instead of by the model or a search. `local_fact_request` sends `What time is it?` and `What's today's date?` to `local_time` and `local_date`, which read the system clock and name the zone and UTC offset; plain arithmetic (`What is 2+2?`, `Calculate 17 times 23`, `What is 15% of 80?`) goes to `calculate`, which parses the expression with Python's `ast` and accepts only numbers, parentheses, unary signs and `+ - * / // % **`, refusing names, calls, powers above 64, division by zero and results above 1e15; and `Convert 10 km to miles`, `How many miles is 10 km?` or `100 c in f` go to `convert_units` for length, mass, volume, time and temperature, refusing units of different kinds and temperatures below absolute zero. A question that names another place, such as `What time is it in Tokyo?`, is not answered from the local clock and keeps its model route.
 
 ## 3.3.20 changes
 
@@ -183,7 +187,7 @@ Run `Verify-Idle.cmd` for a thirty-second console CPU sample. It uses temporary 
 
 Run `Verify-Manifest.cmd` after changing any shipped file: in a git checkout it compares `SHA256SUMS.txt` with the tracked tree and lists a file that is missing, extra, altered or still untracked, and `Verify-Manifest.cmd --write` regenerates the manifest in the committed order once the new files are added to git. In an installed copy, which has no git history, the same command compares the folder with the shipped manifest in both directions and names a file that is missing, altered or added; it cannot regenerate the manifest there. `Launch-Strident.cmd` runs `guard_strident.py --integrity` on every start, which hashes the files the manifest lists and refuses an unexpected Python file; the manifest check covers the whole folder and adds the `SHA256SUMS.sig` verification.
 
-[Verification](docs/verification.md) records the checks run for 3.3.20 and their limits; records from earlier builds are kept, clearly dated, in [verification history](docs/history/verification.md). Windows shortcuts, tray behavior, actual model speed and live account operations still require checks on the Windows computer.
+[Verification](docs/verification.md) records the checks run for 3.3.21 and their limits; records from earlier builds are kept, clearly dated, in [verification history](docs/history/verification.md). Windows shortcuts, tray behavior, actual model speed and live account operations still require checks on the Windows computer.
 
 ## Source and licenses
 
@@ -193,7 +197,7 @@ Application source is covered by [LICENSE.md](LICENSE.md). Dependencies have the
 
 ## Update the existing installation
 
-Extract the package separately, run Apply-Strident-Update.cmd and select the existing folder containing main.py and .venv. If Strident is open from that folder the updater lists the processes and offers to close them. After the copy it checks the dependency pins, the file hashes, that `main` and the agent modules import headlessly, and one direct command against temporary data; the full test suite stays with the installer and CI. The updater backs up source, rolls source back on failure, reinstalling the dependency versions the installation had before the update. Files the new package no longer ships are removed and kept in the backup; settings and databases are never touched. Launch the selected folder and confirm the build and source folder in the task log header, for example `Strident.AI 3.3.20 | Source folder: ...`. The desktop shortcut points at the folder whose installer created it.
+Extract the package separately, run Apply-Strident-Update.cmd and select the existing folder containing main.py and .venv. If Strident is open from that folder the updater lists the processes and offers to close them. After the copy it checks the dependency pins, the file hashes, that `main` and the agent modules import headlessly, and one direct command against temporary data; the full test suite stays with the installer and CI. The updater backs up source, rolls source back on failure, reinstalling the dependency versions the installation had before the update. Files the new package no longer ships are removed and kept in the backup; settings and databases are never touched. Launch the selected folder and confirm the build and source folder in the task log header, for example `Strident.AI 3.3.21 | Source folder: ...`. The desktop shortcut points at the folder whose installer created it.
 
 ## Release signing
 

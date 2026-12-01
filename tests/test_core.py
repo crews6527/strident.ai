@@ -1,11 +1,10 @@
 import json
-import os
 from pathlib import Path
 import tempfile
 import unittest
 from unittest.mock import Mock, patch
 from pcs_agent.config import load, save, validate
-from pcs_agent.tools import ToolRunner, direct_command, PageText
+from pcs_agent.tools import ToolRunner, direct_command, live_data_request, PageText
 from pcs_agent.runtime import execute
 from inspect_directory import inventory, report
 
@@ -102,6 +101,26 @@ class RoutingTests(unittest.TestCase):
             with self.subTest(text=text):
                 self.assertEqual(direct_command(text), ("search_web", {"query": query}))
 
+    def test_local_facts_are_answered_locally_never_by_a_search(self):
+        for text, expected in (
+                ("What time is it?", ("local_time", {})),
+                ("What's the time now?", ("local_time", {})),
+                ("What's today's date?", ("local_date", {})),
+                ("What day is it?", ("local_date", {})),
+                ("What is 2+2?", ("calculate", {"expression": "2+2"})),
+                ("Calculate 17 times 23", ("calculate", {"expression": "17 * 23"})),
+                ("What is 15% of 80?", ("calculate", {"expression": "(15/100)*80"})),
+                ("Convert 10 km to miles", ("convert_units", {"value": "10", "from_unit": "km",
+                                                              "to_unit": "miles"})),
+                ("How many miles is 10 km?", ("convert_units", {"value": "10", "from_unit": "km",
+                                                                "to_unit": "miles"})),
+                ("100 c in f", ("convert_units", {"value": "100", "from_unit": "c", "to_unit": "f"}))):
+            with self.subTest(text=text):
+                routed = direct_command(text)
+                self.assertEqual(routed, expected)
+                self.assertNotEqual(routed[0], "search_web")
+                self.assertIsNone(live_data_request(text))
+
     def test_weather_questions_name_the_place_they_ask_about(self):
         for text, place in (
                 ("What is the weather today in Columbia, Missouri?", "Columbia, Missouri"),
@@ -123,7 +142,7 @@ class RoutingTests(unittest.TestCase):
         for text in ("Write a weather report for my product", "Draft a news release for my store",
                      "Explain how temperature affects glue", "Describe the weather in a caption",
                      "Write a blog post about today's prices", "What does the weather mean for my sales",
-                     "Hello Strident", "How are you?", "What is 2+2?"):
+                     "Hello Strident", "How are you?", "What time is it in Tokyo?"):
             with self.subTest(text=text):
                 self.assertIsNone(direct_command(text))
         self.assertEqual(direct_command("open weather"), ("open_app", {"app": "weather"}))
@@ -217,6 +236,33 @@ class ToolTests(unittest.TestCase):
         self.assertIn("not 'Columbia, Missouri'", result["summary"])
         self.assertIn("does not match the name you gave", result["text"])
 
+    def test_calculate_refuses_names_calls_and_huge_powers(self):
+        self.assertEqual(self.runner.calculate("2+2")["summary"], "2+2 = 4")
+        self.assertEqual(self.runner.calculate("17 * 23")["summary"], "17 * 23 = 391")
+        self.assertEqual(self.runner.calculate("(15/100)*80")["summary"], "(15/100)*80 = 12")
+        for bad in ("__import__('os')", "2 ** 999", "1/0", "abs(-1)", "a + 1", "9**9**9"):
+            with self.subTest(expression=bad), self.assertRaises(ValueError):
+                self.runner.calculate(bad)
+
+    def test_convert_units_covers_length_mass_and_temperature(self):
+        self.assertEqual(self.runner.convert_units("10", "km", "miles")["summary"], "10 km = 6.213712 miles")
+        self.assertEqual(self.runner.convert_units("2", "kg", "pounds")["summary"], "2 kg = 4.409245 pounds")
+        self.assertEqual(self.runner.convert_units("100", "c", "f")["summary"], "100 c = 212 f")
+        with self.assertRaisesRegex(ValueError, 'same kind'):
+            self.runner.convert_units("1", "kg", "km")
+        with self.assertRaisesRegex(ValueError, 'Unknown unit'):
+            self.runner.convert_units("1", "parsec", "km")
+        with self.assertRaisesRegex(ValueError, 'absolute zero'):
+            self.runner.convert_units("-500", "c", "f")
+
+    def test_local_clock_answers_from_the_system_clock(self):
+        moment = self.runner.local_time()
+        day = self.runner.local_date()
+        self.assertRegex(moment["summary"], r"^It is \d{2}:\d{2} on \w+day, \d{2} \w+ \d{4} "
+                                           r"\(.*UTC[+-]\d{2}:\d{2}\), from this computer's clock\.$")
+        self.assertRegex(day["summary"], r"^Today is \w+day, \d{2} \w+ \d{4} \(\d{4}-\d{2}-\d{2}\), "
+                                         r"from this computer's clock\.$")
+
     def test_weather_tool_refuses_an_unresolved_place(self):
         with patch("pcs_agent.tools.fetch", return_value=(json.dumps({"nearest_area": [], "current_condition": []}),
                                                          "https://wttr.in/Nowhere?format=j1", "text/plain", False)):
@@ -276,6 +322,20 @@ class RuntimeTests(unittest.TestCase):
         browser.assert_called_once_with("https://promptcopystudio.42web.io", new=2)
         self.assertEqual(result["status"], "complete")
         self.assertEqual(result["evidence"][0]["url"], "https://promptcopystudio.42web.io")
+
+    def test_local_facts_never_reach_a_search_or_the_model(self):
+        for command, tool in (("What time is it?", "local_time"),
+                              ("What's today's date?", "local_date"),
+                              ("What is 2+2?", "calculate"),
+                              ("Convert 10 km to miles", "convert_units")):
+            with self.subTest(command=command), \
+                    patch("pcs_agent.tools.fetch", side_effect=AssertionError("network must not run")), \
+                    patch("pcs_agent.tools.ToolRunner.search_web", side_effect=AssertionError("search must not run")), \
+                    patch("pcs_agent.runtime.Ollama", side_effect=AssertionError("model must not run")):
+                result = execute(command, validate({"model": "unavailable:4b"}), "", [], lambda event: None)
+            self.assertEqual(result["status"], "complete")
+            self.assertEqual(result["metrics"]["route"], "direct")
+            self.assertEqual(result["evidence"][0]["tool"], tool)
 
     def test_bare_domain_browser_failure_is_visible_without_model(self):
         with patch("pcs_agent.runtime.Ollama") as model, patch("pcs_agent.tools.webbrowser.open", return_value=False):
