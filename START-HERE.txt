@@ -1,4 +1,4 @@
-STRIDENT.AI 3.3.23 DESKTOP UPDATE
+STRIDENT.AI 3.3.24 DESKTOP UPDATE
 
 Windows: Install-Strident.cmd, then Launch-Strident.cmd.
 Mac: In Terminal, enter the extracted app folder, then run:
@@ -86,6 +86,8 @@ computer's clock and a calculator, with no model call and no web search.
 git add release_key.json, then Verify-Manifest.cmd --write, then Sign-Release.ps1 to sign.
 3.3.23: Tag-Strident-Release.ps1 tags the newest commit that reports the version and has a
 matching SHA256SUMS.sig, and stops instead of tagging an unsigned commit once a key ships.
+3.3.24: CI names a missing or stale SHA256SUMS.sig as a signature problem, with the same message
+as the dedicated signature step, instead of reporting SHA256SUMS.txt as out of date.
 
 Releasing: run .\Tag-Strident-Release.ps1 -DryRun first, then .\Tag-Strident-Release.ps1.
 -DryRun reports the commit it would tag without creating or pushing a tag.

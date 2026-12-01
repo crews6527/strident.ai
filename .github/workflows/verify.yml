@@ -19,10 +19,15 @@ jobs:
           import sys
 
           import apply_update
+          import verify_manifest
 
           try:
               listed = apply_update.manifest_files(pathlib.Path('.'))
           except ValueError as error:
+              # manifest_files verifies the release signature too. A missing or stale
+              # signature is not a stale manifest, so name it as the signature problem it is.
+              if verify_manifest.report_signature_problems(pathlib.Path('.')):
+                  sys.exit(1)
               sys.exit('SHA256SUMS.txt is out of date: %s' % error)
           except OSError as error:
               sys.exit('SHA256SUMS.txt lists a file that is missing: %s' % error)
@@ -51,11 +56,7 @@ jobs:
 
           import verify_manifest
 
-          found = verify_manifest.signature_problems(pathlib.Path('.'))
-          if found:
-              print('This commit ships release_key.json, so SHA256SUMS.txt must carry a matching SHA256SUMS.sig:')
-              for message in found:
-                  print('  ' + message)
+          if verify_manifest.report_signature_problems(pathlib.Path('.')):
               sys.exit(1)
           print('Release signature: no key in this commit, or SHA256SUMS.sig verifies.')
           PY

@@ -29,6 +29,7 @@ import hashlib
 import json
 import os
 import subprocess
+import sys
 from pathlib import Path
 
 import apply_update
@@ -218,6 +219,25 @@ def signature_problems(root):
                 + '; the manifest changed after it was signed. Regenerate the manifest, sign it again, '
                 'and commit both']
     return []
+
+
+SIGNATURE_HEADING = ('This commit ships ' + apply_update.RELEASE_KEY + ', so ' + MANIFEST
+                     + ' must carry a matching ' + apply_update.SIGNATURE + ':')
+
+
+def report_signature_problems(root, stream=sys.stdout):
+    """Print the release-signature failure block CI uses, and whether there was one.
+
+    Both CI manifest steps print this, so a missing, stale or unusable signature is named
+    as the signature problem it is instead of being reported as an out-of-date manifest.
+    """
+    found = signature_problems(root)
+    if not found:
+        return False
+    print(SIGNATURE_HEADING, file=stream)
+    for message in found:
+        print('  ' + message, file=stream)
+    return True
 
 
 def main(argv=None):

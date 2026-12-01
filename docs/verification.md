@@ -1,4 +1,4 @@
-# Verification: 3.3.23
+# Verification: 3.3.24
 
 Checks run December 1, 2026 (UTC) on Linux with CPython 3.12. Qt loaded offscreen here from a venv
 built from `requirements.txt`, with its system libraries extracted into a local directory, so the
@@ -6,11 +6,31 @@ GUI tests in `tests/test_ui.py` executed and the page sizes below were measured;
 Windows desktop, a real Ollama generation, the Tailscale phone path and the release tag itself were
 not exercised, and each is listed under [Not verified](#not-verified-here). Records for earlier
 builds are in [verification history](history/verification.md) and are not evidence for this
-release; the 3.3.15–3.3.22 checks listed below were re-run unchanged by the full suite on this
+release; the 3.3.15–3.3.23 checks listed below were re-run unchanged by the full suite on this
 tree.
 
 ## What changed in this release
 
+- (3.3.24) The first CI manifest step names a release-signature problem instead of a stale manifest.
+  `apply_update.manifest_files` verifies `SHA256SUMS.sig` as well as the checksums, so a missing or
+  stale signature raised its `ValueError` and that step printed `SHA256SUMS.txt is out of date: …`
+  — pointing at a manifest that already matched the tracked tree. The step now calls
+  `verify_manifest.report_signature_problems`, the same helper as the dedicated signature step, so
+  both print `This commit ships release_key.json, so SHA256SUMS.txt must carry a matching
+  SHA256SUMS.sig:` with the reason, and `SHA256SUMS.txt is out of date:` is kept for a manifest that
+  really drifts. Measured by extracting both `run:` scripts from `.github/workflows/verify.yml` and
+  running them in scratch git repositories holding the five required files, a manifest and a test
+  key: with `release_key.json` and no `SHA256SUMS.sig`, step 1 exited 1 with `This commit ships
+  release_key.json, so SHA256SUMS.txt must carry a matching SHA256SUMS.sig:` then `release_key.json
+  is committed but SHA256SUMS.sig is missing; sign the manifest with Sign-Release.ps1 and commit
+  the signature with it` — identical to step 2 and with no `out of date` line; with a signature over
+  different bytes, step 1 exited 1 with `SHA256SUMS.sig does not verify against release_key.json;
+  the manifest changed after it was signed. Regenerate the manifest, sign it again, and commit
+  both`; with no key, step 1 printed `SHA256SUMS.txt covers all 5 tracked source files.` and step 2
+  `Release signature: no key in this commit, or SHA256SUMS.sig verifies.`, both exit 0; with a file
+  edited after the manifest was written and no key, step 1 still exited 1 with `SHA256SUMS.txt is
+  out of date: Package checksum failed: main.py`. `tests.test_release_signature` covers the helper:
+  it prints the heading and reason when the signature is missing and nothing when it verifies.
 - (3.3.23) `Tag-Strident-Release.ps1` resolves a signed release commit instead of the commit that
   set the version, which it used to pick even after `release_key.json` shipped. The no-argument
   resolution (`Find-ReleaseCommit`) now scans the commits that touch `pcs_agent/__init__.py`,
@@ -233,7 +253,8 @@ tree.
   installed key goes: a tampered package is refused by installed code, while the first signed
   installation still trusts the key inside the package. Keys under 2048 bits are refused. A
   commit that ships `release_key.json` without a matching `SHA256SUMS.sig` fails `verify_manifest.py`
-  and a dedicated CI step, so it cannot land unsigned. No
+  and both CI manifest steps, which name the signature rather than a stale manifest, so it cannot
+  land unsigned. No
   production key exists yet, so packages install unsigned today.
 - `Tag-Strident-Release.ps1` refuses to tag a commit whose `release_key.json` has no matching
   `SHA256SUMS.sig`, records the signature result in the annotated tag message, and gains
@@ -309,7 +330,7 @@ was observed when this page was written, so 5.1 execution is unproven here.
   `-CreateKey`, the signing run and `-Verify` were run under PowerShell 7.4.6 on Linux in a
   scratch folder, but no release key exists on the release PC, Windows PowerShell 5.1 was not
   run here, and no release has been signed.
-- **The tag**: `v3.3.23` does not exist yet. It is created and pushed by running
+- **The tag**: `v3.3.24` does not exist yet. It is created and pushed by running
   `Tag-Strident-Release.ps1` in a checkout where you can push.
 
 ## Reproduce these checks

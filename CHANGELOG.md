@@ -6,6 +6,19 @@ and Check-Strident (`diagnose_install.py`) all read that constant. The newest en
 must match it — `tests/test_version.py` fails the build when they disagree — and each
 release is tagged `v<version>` in Git.
 
+## [3.3.24] - 2026-12-01
+
+- The first CI manifest step names a release-signature problem as one. `apply_update.manifest_files`
+  verifies `SHA256SUMS.sig` with the checksums, so a missing, stale or unusable signature reached
+  that step's `ValueError` handler and was reported as `SHA256SUMS.txt is out of date:` — pointing
+  at a manifest that already matched the tracked tree. That step now prints the same block as the
+  dedicated signature step, `This commit ships release_key.json, so SHA256SUMS.txt must carry a
+  matching SHA256SUMS.sig:` with the reason, and keeps `SHA256SUMS.txt is out of date:` for a
+  manifest that really drifts. Both steps print it through the new
+  `verify_manifest.report_signature_problems`, so their wording cannot drift apart again.
+- The build constant, this changelog, the README, START-HERE and the integrity manifest report
+  3.3.24.
+
 ## [3.3.23] - 2026-12-01
 
 - `Tag-Strident-Release.ps1` resolves a signed release commit instead of the commit that set the

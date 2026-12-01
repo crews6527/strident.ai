@@ -5,6 +5,7 @@ here on purpose and has no relationship to any released package.
 """
 import base64
 import hashlib
+import io
 import json
 import os
 from pathlib import Path
@@ -218,6 +219,23 @@ class ReleaseSignatureTests(unittest.TestCase):
         self.publish_key()
         self.publish_signature()
         self.assertEqual([], verify_manifest.signature_problems(self.package))
+
+    def test_ci_report_names_a_signature_problem_not_a_stale_manifest(self):
+        self.publish_key()
+        stream = io.StringIO()
+        self.assertTrue(verify_manifest.report_signature_problems(self.package, stream))
+        report = stream.getvalue()
+        self.assertIn(verify_manifest.SIGNATURE_HEADING, report)
+        self.assertIn('must carry a matching SHA256SUMS.sig', report)
+        self.assertIn('SHA256SUMS.sig is missing', report)
+        self.assertNotIn('out of date', report)
+
+    def test_ci_report_is_silent_when_the_signature_verifies(self):
+        self.publish_key()
+        self.publish_signature()
+        stream = io.StringIO()
+        self.assertFalse(verify_manifest.report_signature_problems(self.package, stream))
+        self.assertEqual('', stream.getvalue())
 
     def test_manifest_tool_refuses_a_committed_key_under_2048_bits(self):
         self.publish_key(modulus=WEAK_MODULUS)
