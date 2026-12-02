@@ -123,6 +123,12 @@ def shortcut_folder(shortcut):
 
 def same_folder(left, right):
     def normal(value):
+        # Resolve both sides: Windows shortcut paths may use 8.3 names (RUNNER~1) and a macOS
+        # temp folder may be reached through /var while the running copy reports /private/var.
+        try:
+            value = Path(value).resolve()
+        except OSError:
+            value = Path(value).absolute()
         return os.path.normcase(str(value).replace('\\', '/')).rstrip('/')
     return normal(left) == normal(right)
 

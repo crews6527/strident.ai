@@ -6,6 +6,27 @@ and Check-Strident (`diagnose_install.py`) all read that constant. The newest en
 must match it — `tests/test_version.py` fails the build when they disagree — and each
 release is tagged `v<version>` in Git.
 
+## [3.3.34] - 2026-12-02
+
+- The build notice compares the same folder through its platform aliases. 3.3.33 resolved the
+  running folder but compared the shortcut's path as text, so a Windows shortcut written with an
+  8.3 short name (`C:\Users\RUNNER~1\…` against the running `C:\Users\runneradmin\…`) and the
+  macOS `/var` → `/private/var` alias made the shortcut's own folder look like a different copy.
+  The first `windows-latest` full-suite run added in 3.3.33 failed
+  `tests.test_build_notice.BuildNoticeTests.test_launch_from_the_shortcut_folder_is_silent` for
+  exactly that, which is the class of platform failure that CI change is meant to catch;
+  `same_folder` in `guard_strident.py` now resolves both sides before comparing.
+- `Tag-Strident-Release.ps1` completes its no-argument dry run under Windows PowerShell 5.1
+  again. `Test-CheckoutShipsKey` asked `git cat-file -e` for a `release_key.json` this unsigned
+  checkout does not have; git 2.56 writes a fatal line there, and `$ErrorActionPreference = 'Stop'`
+  in the CI step turns that line into a terminating error in 5.1, so the step stopped with
+  `fatal: path 'release_key.json' does not exist in 'HEAD'`. It now asks `git ls-tree`, which exits
+  0 with no output when the path is absent; the PowerShell 7 dry run is unchanged. Covered by the
+  existing Windows CI step and by running the dry run under Windows PowerShell 5.1 on this
+  computer.
+- The build constant, this changelog, the README, START-HERE and the integrity manifest report
+  3.3.34.
+
 ## [3.3.33] - 2026-12-02
 
 - Starting Strident from a folder other than the desktop shortcut's target now says so.

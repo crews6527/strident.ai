@@ -1,4 +1,4 @@
-# Verification: 3.3.33
+# Verification: 3.3.34
 
 Checks run December 2, 2026 on Windows 11 with CPython 3.12.10 in the package virtual
 environment, and earlier on Linux with CPython 3.12. On Linux, Qt loaded offscreen from a venv
@@ -7,11 +7,25 @@ GUI tests in `tests/test_ui.py` executed and the page sizes below were measured;
 Windows desktop, a real Ollama generation, the Tailscale phone path and the release tag itself were
 not exercised, and each is listed under [Not verified](#not-verified-here). Records for earlier
 builds are in [verification history](history/verification.md) and are not evidence for this
-release; the 3.3.15–3.3.32 checks listed below were re-run unchanged by the full suite on this
+release; the 3.3.15–3.3.33 checks listed below were re-run unchanged by the full suite on this
 tree.
 
 ## What changed in this release
 
+- (3.3.34) The Windows CI suite added in 3.3.33 caught a real Windows-only failure on its first
+  run (run `46916756206`): `test_launch_from_the_shortcut_folder_is_silent` failed on
+  `windows-latest` (and on `macos-15-intel`) with `Running build 3.3.33 in
+  C:\Users\runneradmin\AppData\Local\Temp\…\installed app` against `Installed build 3.3.33 in
+  C:\Users\RUNNER~1\AppData\Local\Temp\…\installed app`, and on macOS with `/private/var/…`
+  against `/var/…`. The 411-test run reported `FAILED (failures=1, skipped=2)` on Windows, so the
+  job failed before the new explicit suite step and the platform alias never reached the owner.
+  `same_folder` now resolves both paths with `Path.resolve()` before comparing, and a
+  POSIX symlink test (`test_same_folder_through_a_symlinked_alias_is_silent`) holds the alias
+  behaviour; the local full suite passes. `Test-CheckoutShipsKey` in
+  `Tag-Strident-Release.ps1` now asks `git ls-tree` instead of `git cat-file -e`, because git 2.56
+  writes a fatal line for the absent `release_key.json` that Windows PowerShell 5.1 with
+  `$ErrorActionPreference = 'Stop'` turns into a terminating error; the no-argument dry run
+  completes under PowerShell 5.1 on this computer and in the Windows CI step.
 - (3.3.33) A copy started from another folder names both builds and folders. `guard_strident.py`
   had no reference to the desktop shortcut, so a launch from an extracted folder was recognisable
   only from the task-log header. It now resolves the signed-in user's desktop with

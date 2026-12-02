@@ -1,4 +1,4 @@
-STRIDENT.AI 3.3.33 DESKTOP UPDATE
+STRIDENT.AI 3.3.34 DESKTOP UPDATE
 
 Windows: Install-Strident.cmd, then Launch-Strident.cmd.
 Mac: In Terminal, enter the extracted app folder, then run:
@@ -19,6 +19,9 @@ such as "open notepad strident", now take their direct routes instead of the mod
 3.3.33: Starting Strident from a folder other than the desktop shortcut's target prints a
 BUILD NOTICE naming the running build and folder and the installed build and folder, and says
 whether this copy is older. Starting the shortcut's own folder prints nothing.
+3.3.34: That notice compares the resolved folders, so a Windows 8.3 shortcut path or the macOS
+/var alias is not reported as a different copy; CI runs the full suite on Windows and the
+release-tag dry run works under Windows PowerShell 5.1 again.
 
 3.3.6: text requests are answered without being forced through tools; the model
 wait, context and reply budgets are larger; streamed text is journaled in batches;

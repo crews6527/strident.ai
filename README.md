@@ -1,6 +1,6 @@
-# Desktop update (3.3.33)
+# Desktop update (3.3.34)
 
-See [Windows and Mac launch instructions and live acceptance checks](docs/desktop-recovery.md). A copy started from a folder other than the desktop shortcut's target now prints both builds and folders, described under [3.3.33 changes](#3333-changes); the 3.3.32 routing fix is under [3.3.32 changes](#3332-changes). Real model generation on your computer still requires live verification.
+See [Windows and Mac launch instructions and live acceptance checks](docs/desktop-recovery.md). The build notice now treats a shortcut's Windows 8.3 path and the macOS `/var` alias as the same folder, described under [3.3.34 changes](#3334-changes); the notice itself is under [3.3.33 changes](#3333-changes). Real model generation on your computer still requires live verification.
 
 ## Build version
 
@@ -21,6 +21,14 @@ It also checks the release signature first: a commit that carries `release_key.j
 
 No argument is needed, even when the branch tip is a later documentation commit: it reads the version from `pcs_agent/__init__.py`, then tags the commit that already carries tag `v3.3.30` or, when the tag is missing here, the newest commit that reports `__version__ = "3.3.27"` and carries a matching `SHA256SUMS.sig`. Before the first release key ships there is nothing to verify, so it falls back to the commit that set the version.
 It refuses to tag a commit whose build version differs, stops once the checkout ships `release_key.json` and no commit for the version has a valid signature (naming the commit it found and why), creates the annotated tag only when it is missing, pushes just `refs/tags/v3.3.30`, and confirms with `git ls-remote` that the remote reports the tag on that commit. Re-running it is safe: an existing tag is accepted only when it points at that commit, and a tag already published there is not pushed again. Pass `-Commit <sha>` (and `-Version` if the build file does not carry it yet) to tag a specific commit instead. It creates no GitHub release page and moves no branch.
+
+## 3.3.34 changes
+
+The build notice resolves both folders before comparing them, so a Windows shortcut written with
+an 8.3 short name (`RUNNER~1`) and the macOS `/var` → `/private/var` alias no longer make the
+shortcut's own folder look like a different copy. CI runs the full unit suite on `windows-latest`
+with the native Qt entrypoint test, and `Tag-Strident-Release.ps1 -DryRun` works again under Windows
+PowerShell 5.1. See [docs/verification.md](docs/verification.md).
 
 ## 3.3.33 changes
 

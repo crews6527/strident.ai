@@ -1,4 +1,5 @@
 """A copy started from another folder names its build and the shortcut's."""
+import os
 from pathlib import Path
 import tempfile
 import unittest
@@ -71,6 +72,16 @@ class BuildNoticeTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as folder:
             installed = make_install(Path(folder) / 'installed app', '3.3.33')
             self.assertIsNone(guard.running_copy_notice(installed, make_shortcut(folder, installed)))
+
+    @unittest.skipIf(os.name == 'nt', 'symlink creation needs developer mode on Windows')
+    def test_same_folder_through_a_symlinked_alias_is_silent(self):
+        # CI found the same shortcut folder reported as different through RUNNER~1 and
+        # /private/var; resolving both sides keeps that alias silent.
+        with tempfile.TemporaryDirectory() as folder:
+            installed = make_install(Path(folder) / 'installed app', '3.3.34')
+            alias = Path(folder) / 'alias'
+            alias.symlink_to(installed, target_is_directory=True)
+            self.assertIsNone(guard.running_copy_notice(alias, make_shortcut(folder, alias)))
 
     def test_no_shortcut_is_silent(self):
         with tempfile.TemporaryDirectory() as folder:

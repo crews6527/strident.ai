@@ -242,9 +242,12 @@ function Get-CommitSignatureState {
 }
 
 function Test-CheckoutShipsKey {
-    # Whether the checkout being tagged from ships release_key.json.
-    & git cat-file -e 'HEAD:release_key.json' 2>$null | Out-Null
-    return ($LASTEXITCODE -eq 0)
+    # Whether the checkout being tagged from ships release_key.json. `git ls-tree` exits 0
+    # with no output when the path is absent, while `git cat-file -e` writes a fatal line on
+    # stderr that Windows PowerShell 5.1 turns into a terminating error under
+    # $ErrorActionPreference = 'Stop' (seen in CI with git 2.56).
+    $listed = @(& git ls-tree --name-only HEAD 'release_key.json' 2>$null)
+    return ($LASTEXITCODE -eq 0 -and $listed -contains 'release_key.json')
 }
 
 Push-Location $RepoRoot
