@@ -87,7 +87,10 @@ jobs:
       - run: python verify_idle.py --seconds 5 --output idle-result.json
       - run: python -I guard_strident.py --check
       - name: Run the full unit suite
-        if: runner.os == 'Linux'
+        env:
+          # The entrypoint test opens a native window where the runner provides one; the rest
+          # of the suite stays offscreen. Windows-only failures are caught here, not at install.
+          STRIDENT_TEST_QT_PLATFORM: "${{ runner.os == 'Windows' && 'windows' || 'offscreen' }}"
         run: python -m unittest discover -s tests -v
       - name: Exercise Mac installer and native desktop window
         if: runner.os == 'macOS'
@@ -96,11 +99,6 @@ jobs:
         run: |
           bash Install-Strident.command
           .venv/bin/python -m unittest discover -s tests -p test_entrypoint.py -v
-      - name: Exercise native Windows desktop window
-        if: runner.os == 'Windows'
-        env:
-          STRIDENT_TEST_QT_PLATFORM: windows
-        run: python -m unittest discover -s tests -p test_entrypoint.py -v
       - name: Parse Windows recovery and release scripts
         if: runner.os == 'Windows'
         shell: pwsh

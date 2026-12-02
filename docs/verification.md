@@ -1,4 +1,4 @@
-# Verification: 3.3.32
+# Verification: 3.3.33
 
 Checks run December 2, 2026 on Windows 11 with CPython 3.12.10 in the package virtual
 environment, and earlier on Linux with CPython 3.12. On Linux, Qt loaded offscreen from a venv
@@ -7,11 +7,41 @@ GUI tests in `tests/test_ui.py` executed and the page sizes below were measured;
 Windows desktop, a real Ollama generation, the Tailscale phone path and the release tag itself were
 not exercised, and each is listed under [Not verified](#not-verified-here). Records for earlier
 builds are in [verification history](history/verification.md) and are not evidence for this
-release; the 3.3.15–3.3.31 checks listed below were re-run unchanged by the full suite on this
+release; the 3.3.15–3.3.32 checks listed below were re-run unchanged by the full suite on this
 tree.
 
 ## What changed in this release
 
+- (3.3.33) A copy started from another folder names both builds and folders. `guard_strident.py`
+  had no reference to the desktop shortcut, so a launch from an extracted folder was recognisable
+  only from the task-log header. It now resolves the signed-in user's desktop with
+  `SHGetKnownFolderPath` (including a desktop redirected to OneDrive), reads `Strident.AI.lnk`,
+  takes the `Launch-Strident.cmd` path from the shortcut's UTF-16LE arguments and compares that
+  folder with the running folder. Measured on this computer: from
+  `C:\Users\crews\Downloads\strident.ai-strident.ai\strident.ai-strident.ai` (3.3.32) it printed
+  `BUILD NOTICE: this is not the folder the desktop shortcut starts.`, `Running build 3.3.32 in
+  C:\Users\crews\Downloads\strident.ai-strident.ai\strident.ai-strident.ai`, `Installed build
+  3.3.33 in C:\Users\crews\Downloads\strident.ai-strident.ai (2)\strident.ai-strident.ai
+  (desktop shortcut C:\Users\crews\Desktop\Strident.AI.lnk)` and `This copy is older. Close it
+  and start Strident.AI from the desktop shortcut.` The same notice was in the startup log, and it
+  printed before the integrity check refused that copy's modified guard. From the shortcut's own
+  folder (3.3.33), `guard_strident.py --check` printed only `PASS: package integrity, pinned
+  dependencies and configuration. No model or task was run.`, with no notice. Covered by
+  `tests.test_build_notice` (9 tests: build read, missing folder, shortcut parsing, a shortcut
+  without the launcher, older, newer, same build in another folder, the shortcut's own folder, and
+  no shortcut). The sentences the 3.3.14–3.3.32 notes route are also held in one table,
+  `RoutingTests.test_every_3_3_14_to_3_3_32_sentence_keeps_its_route` (44 rows: live facts,
+  writing that stays text, the clock/calculator/converter, a trailing wake word, grounded
+  marketing, compliance, leading wake words and typed tool names), so a sentence that lost its
+  route fails by that sentence instead of in a live Ollama timeout.
+- (3.3.33) CI runs the full unit suite on `windows-latest`. The `Run the full unit suite` step was
+  gated to `runner.os == 'Linux'` and the Windows job ran only `test_entrypoint.py`, so the
+  platform-only failures fixed in 3.3.31 were named by `Install-Strident.cmd` instead of by the job
+  that gates a push. That step now runs on every matrix runner, with
+  `STRIDENT_TEST_QT_PLATFORM=windows` for the entrypoint test on Windows and the rest of the suite
+  offscreen; the Windows entrypoint-only step is removed because the suite runs it. The
+  installer-equivalent `verify_app.py` check stays. The same command on this computer ran 411
+  tests with `OK (skipped=2)`; the Windows job for the release commit is the CI evidence.
 - (3.3.32) A typed tool name and a wake word after an app name take their direct routes.
   `direct_command("system_health")` returned no match before, so the request was treated as
   writing and no tool was offered; it now returns `('system_health', {})` beside `System health`.

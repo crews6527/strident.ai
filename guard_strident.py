@@ -68,6 +68,101 @@ def check_dependencies(root=ROOT):
             raise RuntimeError(f'Dependency changed: {name}; expected {version}, found {actual}. Run Recover-Strident.cmd.')
 
 
+SHORTCUT_NAME = 'Strident.AI.lnk'
+# The shortcut stores its arguments as UTF-16LE; this is the launcher path in them.
+_SHORTCUT_LAUNCHER = re.compile(r'(?:[A-Za-z]:[\\/]|/)[^"\x00\r\n]*?Launch-Strident\.cmd', re.IGNORECASE)
+_VERSION_LINE = re.compile(r'^__version__\s*=\s*[\'"]([0-9][0-9.]*)[\'"]', re.MULTILINE)
+_RELEASE = re.compile(r'(\d+)\.(\d+)\.(\d+)')
+
+
+def desktop_folder():
+    """The signed-in user's desktop, including a desktop redirected to OneDrive."""
+    if os.name == 'nt':
+        try:
+            import ctypes
+            from ctypes import wintypes
+
+            class Guid(ctypes.Structure):
+                _fields_ = [('data1', wintypes.DWORD), ('data2', wintypes.WORD),
+                            ('data3', wintypes.WORD), ('data4', ctypes.c_ubyte * 8)]
+
+            # FOLDERID_Desktop {B4BFCC3A-DB2C-424C-B029-7FE99A87C641}
+            identifier = Guid(0xB4BFCC3A, 0xDB2C, 0x424C,
+                              (ctypes.c_ubyte * 8)(0xB0, 0x29, 0x7F, 0xE9, 0x9A, 0x87, 0xC6, 0x41))
+            folder = ctypes.c_wchar_p()
+            if ctypes.windll.shell32.SHGetKnownFolderPath(
+                    ctypes.byref(identifier), 0, None, ctypes.byref(folder)) == 0:
+                try:
+                    return Path(folder.value)
+                finally:
+                    ctypes.windll.ole32.CoTaskMemFree(folder)
+        except Exception:
+            pass
+    return Path.home() / 'Desktop'
+
+
+def launch_build(folder):
+    """The build an application folder reports, or None when it cannot be read."""
+    try:
+        text = (Path(folder) / 'pcs_agent' / '__init__.py').read_text(encoding='utf-8')
+    except (OSError, UnicodeDecodeError):
+        return None
+    match = _VERSION_LINE.search(text)
+    return match.group(1) if match else None
+
+
+def shortcut_folder(shortcut):
+    """The application folder a .lnk starts, or None when it cannot be read."""
+    try:
+        data = Path(shortcut).read_bytes()
+    except OSError:
+        return None
+    match = _SHORTCUT_LAUNCHER.search(data.decode('utf-16-le', 'ignore'))
+    return Path(match.group(0)).parent if match else None
+
+
+def same_folder(left, right):
+    def normal(value):
+        return os.path.normcase(str(value).replace('\\', '/')).rstrip('/')
+    return normal(left) == normal(right)
+
+
+def _release(version):
+    match = _RELEASE.fullmatch(version or '')
+    return tuple(int(part) for part in match.groups()) if match else None
+
+
+def running_copy_notice(root=None, shortcut=None):
+    """Name the running and installed builds when this is not the shortcut's folder."""
+    root = Path(root or ROOT).resolve()
+    shortcut = Path(shortcut) if shortcut is not None else desktop_folder() / SHORTCUT_NAME
+    target = shortcut_folder(shortcut)
+    if target is None or same_folder(root, target):
+        return None
+    running, installed = launch_build(root), launch_build(target)
+    lines = ['BUILD NOTICE: this is not the folder the desktop shortcut starts.',
+             f'Running build {running or "unreadable"} in {root}',
+             f'Installed build {installed or "unreadable"} in {target} '
+             f'(desktop shortcut {shortcut})']
+    running_release, installed_release = _release(running), _release(installed)
+    if running_release and installed_release and running_release < installed_release:
+        lines.append('This copy is older. Close it and start Strident.AI from the desktop shortcut.')
+    elif running_release and installed_release and running_release > installed_release:
+        lines.append('This copy is newer than the installed one. Run Create-Desktop-Shortcut.cmd '
+                     'in this folder to point the shortcut here.')
+    elif installed is None:
+        lines.append('The installed build could not be read; the shortcut may point at a moved or '
+                     'deleted folder. Run Create-Desktop-Shortcut.cmd in the folder you want to start.')
+    elif running is None:
+        lines.append('This copy does not report a build. Run Install-Strident.cmd in the folder '
+                     'you want to use.')
+    else:
+        lines.append('Both copies report the same build. Start Strident.AI from the desktop '
+                     'shortcut, or run Create-Desktop-Shortcut.cmd in this folder to point the '
+                     'shortcut here.')
+    return '\n'.join(lines)
+
+
 def child_main():
     # -I removes global PYTHONPATH and user packages; add only verified app code.
     check_integrity()
@@ -95,6 +190,10 @@ def main():
     log = log_root / (datetime.now().strftime('%Y%m%d-%H%M%S-%f') + '.log')
     with log.open('w', encoding='utf-8') as stream:
         try:
+            notice = running_copy_notice(ROOT)
+            if notice:
+                print(notice, flush=True)
+                stream.write(notice + '\n\n')
             count = check_integrity()
             check_dependencies()
             stream.write(f'Checked {count} application files. Python: {sys.executable}\n')

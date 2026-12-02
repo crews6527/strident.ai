@@ -6,6 +6,30 @@ and Check-Strident (`diagnose_install.py`) all read that constant. The newest en
 must match it — `tests/test_version.py` fails the build when they disagree — and each
 release is tagged `v<version>` in Git.
 
+## [3.3.33] - 2026-12-02
+
+- Starting Strident from a folder other than the desktop shortcut's target now says so.
+  `guard_strident.py` compared nothing with the shortcut, so a launch from an extracted copy left
+  only the task-log header to reveal the build and folder, and an older Downloads extraction was
+  still being opened after the shortcut had been recreated. The launch guard now reads
+  `Strident.AI.lnk` from the signed-in user's desktop (including a desktop redirected to OneDrive)
+  through `SHGetKnownFolderPath`, takes the `Launch-Strident.cmd` path from the shortcut's UTF-16LE
+  arguments, and compares that folder with the running folder. When they differ it prints a
+  `BUILD NOTICE` naming the running build and folder and the installed build, folder and shortcut,
+  then says whether this copy is older, newer or the same build. The notice is also written to the
+  startup log and is produced before the integrity check, so a copy whose manifest no longer
+  matches still reports itself; starting the shortcut's own folder prints nothing. Covered by
+  `tests.test_build_notice` and checked against the real desktop shortcut, a second extraction and
+  the installed copy on this computer.
+- CI runs the full unit suite on `windows-latest` instead of only `test_entrypoint.py`. The
+  dedicated suite step was gated to Linux, so the Windows-only failures fixed in 3.3.31 were named
+  by `Install-Strident.cmd` rather than by the job that gates a push. That step now runs on every
+  matrix runner, with the native Windows Qt platform for the entrypoint test and the rest of the
+  suite offscreen; the Windows entrypoint-only step is removed because the suite runs it. The job
+  also keeps the installer-equivalent `verify_app.py` check.
+- The build constant, this changelog, the README, START-HERE and the integrity manifest report
+  3.3.33.
+
 ## [3.3.32] - 2026-12-02
 
 - A typed tool name takes its direct route. `system_health` matched no direct command, so the

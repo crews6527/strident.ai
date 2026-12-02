@@ -1,6 +1,6 @@
-# Desktop update (3.3.32)
+# Desktop update (3.3.33)
 
-See [Windows and Mac launch instructions and live acceptance checks](docs/desktop-recovery.md). A typed tool name and a wake word after an app name now take their direct routes, described under [3.3.32 changes](#3332-changes); the 3.3.31 installer verification is under [3.3.31 changes](#3331-changes). Real model generation on your computer still requires live verification.
+See [Windows and Mac launch instructions and live acceptance checks](docs/desktop-recovery.md). A copy started from a folder other than the desktop shortcut's target now prints both builds and folders, described under [3.3.33 changes](#3333-changes); the 3.3.32 routing fix is under [3.3.32 changes](#3332-changes). Real model generation on your computer still requires live verification.
 
 ## Build version
 
@@ -21,6 +21,14 @@ It also checks the release signature first: a commit that carries `release_key.j
 
 No argument is needed, even when the branch tip is a later documentation commit: it reads the version from `pcs_agent/__init__.py`, then tags the commit that already carries tag `v3.3.30` or, when the tag is missing here, the newest commit that reports `__version__ = "3.3.27"` and carries a matching `SHA256SUMS.sig`. Before the first release key ships there is nothing to verify, so it falls back to the commit that set the version.
 It refuses to tag a commit whose build version differs, stops once the checkout ships `release_key.json` and no commit for the version has a valid signature (naming the commit it found and why), creates the annotated tag only when it is missing, pushes just `refs/tags/v3.3.30`, and confirms with `git ls-remote` that the remote reports the tag on that commit. Re-running it is safe: an existing tag is accepted only when it points at that commit, and a tag already published there is not pushed again. Pass `-Commit <sha>` (and `-Version` if the build file does not carry it yet) to tag a specific commit instead. It creates no GitHub release page and moves no branch.
+
+## 3.3.33 changes
+
+Starting Strident from a folder other than the desktop shortcut's target now prints a `BUILD NOTICE`
+before the app opens: the running build and folder, the installed build, folder and shortcut, and
+whether this copy is older, newer or the same build. The notice is written to the startup log as
+well, a copy with a stale manifest still reports itself, and starting the shortcut's own folder
+prints nothing. See [docs/verification.md](docs/verification.md).
 
 ## 3.3.32 changes
 
@@ -252,7 +260,7 @@ Application source is covered by [LICENSE.md](LICENSE.md). Dependencies have the
 
 ## Update the existing installation
 
-Extract the package separately, run Apply-Strident-Update.cmd and select the existing folder containing main.py and .venv. If Strident is open from that folder the updater lists the processes and offers to close them. After the copy it checks the dependency pins, the file hashes, that `main` and the agent modules import headlessly, and one direct command against temporary data; the full test suite stays with the installer and CI. The updater backs up source, rolls source back on failure, reinstalling the dependency versions the installation had before the update. Files the new package no longer ships are removed and kept in the backup; settings and databases are never touched. Launch the selected folder and confirm the build and source folder in the task log header, for example `Strident.AI 3.3.25 | Source folder: ...`. The desktop shortcut points at the folder whose installer created it.
+Extract the package separately, run Apply-Strident-Update.cmd and select the existing folder containing main.py and .venv. If Strident is open from that folder the updater lists the processes and offers to close them. After the copy it checks the dependency pins, the file hashes, that `main` and the agent modules import headlessly, and one direct command against temporary data; the full test suite stays with the installer and CI. The updater backs up source, rolls source back on failure, reinstalling the dependency versions the installation had before the update. Files the new package no longer ships are removed and kept in the backup; settings and databases are never touched. Launch the selected folder and confirm the build and source folder in the task log header, for example `Strident.AI 3.3.25 | Source folder: ...`. The desktop shortcut points at the folder whose installer created it; starting a copy from any other folder prints the running and installed builds and folders first.
 
 ## Release signing
 

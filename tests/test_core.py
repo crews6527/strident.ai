@@ -5,6 +5,7 @@ import tempfile
 import unittest
 import urllib.error
 from unittest.mock import Mock, patch
+from pcs_agent.compliance import request_url
 from pcs_agent.config import load, save, validate
 from pcs_agent.content import marketing_site_request
 from pcs_agent.tools import ToolRunner, direct_command, live_data_request, PageText
@@ -193,6 +194,87 @@ class RoutingTests(unittest.TestCase):
             with self.subTest(text=text):
                 self.assertIsNone(direct_command(text))
         self.assertEqual(direct_command("open weather"), ("open_app", {"app": "weather"}))
+
+    def route(self, sentence, site):
+        """The route runtime._execute picks before any model call, as a tool or route name."""
+        if request_url(sentence, site):
+            return "compliance"
+        direct = direct_command(sentence)
+        if direct:
+            return direct[0]
+        if marketing_site_request(sentence, site) is not None:
+            return "marketing"
+        return "text"
+
+    def test_every_3_3_14_to_3_3_32_sentence_keeps_its_route(self):
+        """Every sentence those release notes route still takes that route.
+
+        A row fails by its own sentence, so a new prompt that would sit in a live Ollama
+        timeout is caught here instead. 3.3.15-3.3.18, 3.3.20, 3.3.22-3.3.25 and 3.3.31
+        changed console output, updates, release signing or installer checks and add no
+        sentence of their own. 3.3.30 repeats the 3.3.27 marketing sentence: it is answered
+        as writing whatever the fetched page contains, which
+        tests.test_repair.ModelRoutingTests keeps text-only.
+        """
+        site = "https://promptcopystudio.42web.io"
+        table = (
+            # 3.3.14: live facts search or read; writing, teaching and conversation stay text.
+            ("3.3.14", "What is the weather today in Columbia, Missouri?", "weather"),
+            ("3.3.14", "What's the price of the new iPhone?", "search_web"),
+            ("3.3.14", "Who won the Chiefs game last night?", "search_web"),
+            ("3.3.14", "Any news?", "search_web"),
+            ("3.3.14", "What is the weather on https://wttr.in/Columbia,MO?", "read_web"),
+            ("3.3.14", "Write a weather report for my product", "text"),
+            ("3.3.14", "Draft a news release for my store", "text"),
+            ("3.3.14", "Explain how temperature affects glue", "text"),
+            ("3.3.14", "Describe the weather in a caption", "text"),
+            ("3.3.14", "What does the weather mean for my sales", "text"),
+            ("3.3.14", "How are you?", "text"),
+            ("3.3.14", "open weather", "open_app"),
+            # 3.3.19: the same weather question goes to the weather endpoint, not a search.
+            ("3.3.19", "What is the weather today in Columbia, Missouri?", "weather"),
+            ("3.3.19", "Write a weather report for my product", "text"),
+            ("3.3.19", "Explain how temperature affects glue", "text"),
+            # 3.3.21: clock, calculator and converter answer locally; another city does not.
+            ("3.3.21", "What time is it?", "local_time"),
+            ("3.3.21", "What's today's date?", "local_date"),
+            ("3.3.21", "What day is it?", "local_date"),
+            ("3.3.21", "What is 12 plus 8?", "calculate"),
+            ("3.3.21", "Calculate 9 minus 4", "calculate"),
+            ("3.3.21", "What is 17 times 23?", "calculate"),
+            ("3.3.21", "10 multiplied by 3", "calculate"),
+            ("3.3.21", "20 divided by 4", "calculate"),
+            ("3.3.21", "6 x 7", "calculate"),
+            ("3.3.21", "2 ^ 10", "calculate"),
+            ("3.3.21", "5 squared", "calculate"),
+            ("3.3.21", "3 cubed", "calculate"),
+            ("3.3.21", "What is 15% of 80?", "calculate"),
+            ("3.3.21", "Convert 10 km to miles", "convert_units"),
+            ("3.3.21", "How many miles is 10 km?", "convert_units"),
+            ("3.3.21", "100 c in f", "convert_units"),
+            ("3.3.21", "What time is it in Tokyo?", "text"),
+            # 3.3.26: a trailing wake word is not part of the place.
+            ("3.3.26", "What is the current temp in columbia, missouri strident?", "weather"),
+            # 3.3.27/3.3.30: a marketing write that names the site is grounded, not guessed.
+            ("3.3.27", "Write marketing content for my website", "marketing"),
+            ("3.3.27", "Create a launch post for my site", "marketing"),
+            ("3.3.27", "Write sales copy for https://example.com/shop", "marketing"),
+            ("3.3.27", "Write website copy for the homepage", "text"),
+            # 3.3.28: a compliance request keeps its own evidence route.
+            ("3.3.28", "Check my website for compliance", "compliance"),
+            # 3.3.29: a leading wake word and an app named Strident; a second action is model.
+            ("3.3.29", "Strident open Notepad", "open_app"),
+            ("3.3.29", "Open Strident", "open_app"),
+            ("3.3.29", "Strident open Notepad and search the web", "text"),
+            # 3.3.32: a typed tool name and a trailing wake word after an app name.
+            ("3.3.32", "system_health", "system_health"),
+            ("3.3.32", "/system_health", "system_health"),
+            ("3.3.32", "open notepad strident", "open_app"),
+        )
+        for release, sentence, expected in table:
+            with self.subTest(release=release, sentence=sentence):
+                self.assertEqual(self.route(sentence, site), expected,
+                                 f"{release}: {sentence!r} must take the {expected} route")
 
 
 class ToolTests(unittest.TestCase):
