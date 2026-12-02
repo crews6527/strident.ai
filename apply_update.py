@@ -7,6 +7,7 @@ import hashlib
 import hmac
 import json
 import os
+import re
 from pathlib import Path
 import shutil
 import subprocess
@@ -467,6 +468,123 @@ def install(source, target, files, verifier=verify):
     return backup
 
 
+# The signed-in user's desktop may be redirected (OneDrive), so ask Windows for it instead of
+# assuming %USERPROFILE%\Desktop. ConvertTo-Json keeps paths with spaces and backslashes intact.
+SHORTCUT_READ_SCRIPT = '''$ErrorActionPreference = "Stop"
+[Console]::OutputEncoding = [Text.Encoding]::UTF8
+$desktop = [Environment]::GetFolderPath("DesktopDirectory")
+$path = Join-Path $desktop "Strident.AI.lnk"
+if (-not (Test-Path -LiteralPath $path)) {
+    [pscustomobject]@{ exists = $false; path = $path } | ConvertTo-Json -Compress
+    exit 0
+}
+$shortcut = (New-Object -ComObject WScript.Shell).CreateShortcut($path)
+[pscustomobject]@{ exists = $true; path = $path; arguments = $shortcut.Arguments; working_directory = $shortcut.WorkingDirectory } | ConvertTo-Json -Compress
+'''
+
+
+def read_desktop_shortcut(runner=subprocess.run):
+    """Details of the signed-in user's Strident.AI desktop shortcut, {} when there is none."""
+    if sys.platform != 'win32':
+        return {}
+    encoded = base64.b64encode(SHORTCUT_READ_SCRIPT.encode('utf-16-le')).decode('ascii')
+    result = runner(['powershell.exe', '-NoProfile', '-NonInteractive', '-EncodedCommand', encoded],
+                    capture_output=True, text=True, encoding='utf-8', errors='replace', timeout=30)
+    if result.returncode != 0:
+        raise RuntimeError((result.stderr or result.stdout).strip()[:300]
+                           or 'PowerShell could not read the desktop shortcut.')
+    try:
+        details = json.loads(result.stdout.strip() or '{}')
+    except ValueError as exc:
+        raise RuntimeError('The shortcut check returned an unusable answer: '
+                           + result.stdout.strip()[:300]) from exc
+    return details if isinstance(details, dict) else {}
+
+
+def shortcut_folder(arguments, working_directory=''):
+    """Installation folder a Strident.AI shortcut starts, or None when it cannot be read."""
+    match = re.search(r'([^"]*?Launch-Strident\.cmd)', str(arguments or ''), re.IGNORECASE)
+    if match:
+        return Path(match.group(1)).parent
+    folder = str(working_directory or '').strip()
+    return Path(folder) if folder else None
+
+
+def same_folder(left, right):
+    """Whether two installation folders resolve to the same location."""
+    try:
+        return os.path.normcase(str(Path(left).resolve())) == os.path.normcase(str(Path(right).resolve()))
+    except OSError:
+        return False
+
+
+def retarget_desktop_shortcut(target, runner=subprocess.run):
+    """Write the desktop shortcut for this installation, using the copy just updated."""
+    script = Path(target) / 'Create-Desktop-Shortcut.ps1'
+    if not script.is_file():
+        raise RuntimeError('Create-Desktop-Shortcut.ps1 is missing from ' + str(target) + '.')
+    result = runner(['powershell.exe', '-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', str(script),
+                     '-StridentFolder', str(target)], timeout=60)
+    if result.returncode != 0:
+        raise RuntimeError('Create-Desktop-Shortcut.ps1 exited with code ' + str(result.returncode) + '.')
+
+
+def ensure_desktop_shortcut(target, ask=input, interactive=None, reader=None, retarget=None, windows=None):
+    """Check the desktop shortcut starts the updated folder and offer to retarget it.
+
+    Runs after a successful update. A scripted update (redirected stdin, CI) never prompts:
+    it prints the command that fixes the shortcut and leaves the completed update alone.
+    """
+    windows = (sys.platform == 'win32') if windows is None else windows
+    if not windows:
+        return None
+    interactive = sys.stdin.isatty() if interactive is None else interactive
+    reader = read_desktop_shortcut if reader is None else reader
+    retarget = retarget_desktop_shortcut if retarget is None else retarget
+    target = Path(target).resolve()
+    command = 'Create-Desktop-Shortcut.cmd'
+    try:
+        details = reader()
+    except Exception as exc:
+        print('Could not check the desktop shortcut: ' + str(exc), flush=True)
+        print('After the update, run ' + command + ' in ' + str(target) + ' to point the shortcut at it.', flush=True)
+        return None
+    if not details.get('exists'):
+        print('No Strident.AI desktop shortcut was found.', flush=True)
+        if not interactive:
+            print('To create one for this folder, run ' + command + ' in ' + str(target) + '.', flush=True)
+            return None
+        if str(ask('Create a desktop shortcut for ' + str(target) + '? [Y/n] ')).strip().casefold() in {'', 'y', 'yes'}:
+            try:
+                retarget(target)
+                print('Desktop shortcut now starts this folder: ' + str(target), flush=True)
+            except Exception as exc:
+                print('The shortcut could not be created: ' + str(exc), flush=True)
+                print('Run ' + command + ' in ' + str(target) + ' to retry.', flush=True)
+        else:
+            print('The shortcut was not created. Run ' + command + ' in ' + str(target) + ' when you want one.', flush=True)
+        return None
+    folder = shortcut_folder(details.get('arguments'), details.get('working_directory'))
+    if folder is not None and same_folder(folder, target):
+        print('Desktop shortcut already starts this folder.', flush=True)
+        return None
+    shown = str(folder) if folder is not None else 'an unreadable folder'
+    print('The desktop shortcut starts ' + shown + ', not the folder just updated (' + str(target) + ').', flush=True)
+    if not interactive:
+        print('To point it at this update, run ' + command + ' in ' + str(target) + '.', flush=True)
+        return None
+    if str(ask('Point the desktop shortcut at the updated folder? [Y/n] ')).strip().casefold() in {'', 'y', 'yes'}:
+        try:
+            retarget(target)
+            print('Desktop shortcut now starts this folder: ' + str(target), flush=True)
+        except Exception as exc:
+            print('The shortcut could not be retargeted: ' + str(exc), flush=True)
+            print('Run ' + command + ' in ' + str(target) + ' to retry.', flush=True)
+    else:
+        print('The shortcut was not changed. Run ' + command + ' in ' + str(target) + ' to point it at this update.', flush=True)
+    return None
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument('--target', type=Path)
@@ -481,10 +599,14 @@ def main():
             updater = installed_updater(target)
             if updater is None or Path(__file__).resolve() != updater.resolve():
                 print('This installation has a release key, so its own updater verifies the download and applies it.', flush=True)
-                return delegate_update(target, source)
+                code = delegate_update(target, source)
+                if code == 0:
+                    ensure_desktop_shortcut(target)
+                return code
         check_not_running(target)
         backup = install(source, target, files)
         print('Source copied; file integrity, imports and one direct command passed. Backup: ' + str(backup), flush=True)
+        ensure_desktop_shortcut(target)
         print('Launch this folder: ' + str(target / 'Launch-Strident.cmd'), flush=True)
         print('Confirm Strident.AI ' + __version__ + ' in the title. Enter Check compliance. The logs must say Route: compliance checks.', flush=True)
         print('For the separate model problem, run Check-Strident.cmd in this installed folder and retain Strident_Diagnostics.json.', flush=True)

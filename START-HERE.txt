@@ -1,4 +1,4 @@
-STRIDENT.AI 3.3.34 DESKTOP UPDATE
+STRIDENT.AI 3.3.37 DESKTOP UPDATE
 
 Windows: Install-Strident.cmd, then Launch-Strident.cmd.
 Mac: In Terminal, enter the extracted app folder, then run:
@@ -22,6 +22,14 @@ whether this copy is older. Starting the shortcut's own folder prints nothing.
 3.3.34: That notice compares the resolved folders, so a Windows 8.3 shortcut path or the macOS
 /var alias is not reported as a different copy; CI runs the full suite on Windows and the
 release-tag dry run works under Windows PowerShell 5.1 again.
+3.3.35: A compliance check reports a host's browser cookie challenge instead of solving it; the
+direct website tools still read the site in Settings through its challenge, and the blocker names
+"Check my website" and "read <url>" as the way to read a gated host.
+3.3.36: An update checks that the desktop shortcut starts the folder it just updated and offers to
+retarget it, or create one, when it still names an older copy; a scripted update prints the
+Create-Desktop-Shortcut.cmd command instead of asking.
+3.3.37: Tag-Strident-Release.ps1 searches fetched refs when it resolves a release commit, so the
+fetch it reports can find a commit that is only on origin in an installed copy.
 
 3.3.6: text requests are answered without being forced through tools; the model
 wait, context and reply budgets are larger; streamed text is journaled in batches;

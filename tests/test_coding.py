@@ -26,6 +26,20 @@ def coding_wait_worker(pipe, command, config, attachment, history):
     time.sleep(30)
 
 
+def wait_for_child_stop(pid, timeout=10):
+    """True once the child is gone or a zombie; Unix may leave a zombie until it is reaped,
+    while Windows exits the process outright, and either status can lag the kill."""
+    import psutil
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        try:
+            if not psutil.Process(pid).is_running(): return True
+        except psutil.NoSuchProcess:
+            return True
+        time.sleep(.05)
+    return False
+
+
 class CodingTests(unittest.TestCase):
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory()
@@ -183,7 +197,10 @@ class CodingTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as folder:
             program=SUPERVISOR.replace("pathlib.Path('/tmp/project')", 'pathlib.Path('+repr(str(Path(folder)/'project'))+')')
             if short_timeout: program=program.replace('child.wait(timeout=20)','child.wait(timeout=.2)')
-            result=subprocess.run([sys.executable,'-I','-c',program],input=json.dumps({'files':files}),capture_output=True,text=True,timeout=5)
+            # A cold `python -I` plus unittest discovery can take several seconds while the
+            # full suite is running. This 60s ceiling is harness patience, not the supervisor
+            # deadline being asserted: the deadline case still shortens child.wait above.
+            result=subprocess.run([sys.executable,'-I','-c',program],input=json.dumps({'files':files}),capture_output=True,text=True,timeout=60)
             return result.returncode,json.loads(result.stdout)
 
     def test_real_supervisor_protocol_pass_failure_bounded_output_and_deadline(self):
@@ -205,32 +222,37 @@ class CodingTests(unittest.TestCase):
         events=queue.Queue()
         with patch('pcs_agent.coding.cleanup_container') as cleanup:
             controller=Controller(events.put,worker=coding_wait_worker)
+            observed=None
             try:
                 task=controller.submit('/code demo write tests',self.config)
-                deadline=time.monotonic()+20
-                def next_event():
-                    # One deadline for the whole wait: a cold child start can exceed a fixed
-                    # two-second gap between events on Windows.
+                def next_event(kind):
+                    # A fresh budget per phase: a loaded suite can delay the cold worker start,
+                    # the cancellation result and sandbox cleanup independently.
+                    deadline=time.monotonic()+60
                     while time.monotonic()<deadline:
-                        try: return events.get(timeout=.2)
-                        except queue.Empty: pass
-                    self.fail('the coding worker did not report before the deadline')
-                observed=None
-                while True:
-                    event=next_event()
-                    if event['kind']=='tool':
-                        observed=event['result']; controller.cancel_task(task); break
+                        try: event=events.get(timeout=.2)
+                        except queue.Empty: continue
+                        if event['kind']==kind: return event
+                    self.fail('the coding worker did not report '+kind+' before the deadline')
+                event=next_event('tool')
+                observed=event['result']; controller.cancel_task(task)
                 self.assertIsNotNone(observed)
-                while True:
-                    event=next_event()
-                    if event['kind']=='result': break
+                event=next_event('result')
                 self.assertEqual(event['status'],'cancelled')
                 self.assertEqual(event['evidence'][0]['pid'],observed['pid'])
+                deadline=time.monotonic()+60
                 while controller.active and time.monotonic()<deadline: time.sleep(.02)
+                self.assertFalse(controller.active, 'the cancelled task did not finish cleanup before the deadline')
                 cleanup.assert_called_with('strident-code-'+task)
-                if psutil.pid_exists(observed['pid']):
-                    self.assertEqual(psutil.Process(observed['pid']).status(), psutil.STATUS_ZOMBIE)
-            finally: controller.close()
+                self.assertTrue(wait_for_child_stop(observed['pid']),
+                                'cancelled coding worker left child '+str(observed['pid'])+' running')
+            finally:
+                controller.close()
+                if observed:
+                    try:
+                        child=psutil.Process(observed['pid'])
+                        if child.is_running(): child.kill()
+                    except psutil.Error: pass
 
 
 class CodingUiTests(unittest.TestCase):

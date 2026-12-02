@@ -8,7 +8,7 @@ import time
 import uuid
 
 from .storage import utc
-from .tools import public_url, format_tool_result, same_origin
+from .tools import public_url, format_tool_result
 
 
 def request_url(command, configured_url):
@@ -102,9 +102,10 @@ def collect(command, url, config, runner, emit, metrics):
         return result
 
     from .website import audit
-    # A challenge page stays a blocker on any other host. Only the website in
-    # Settings may solve it, the same boundary the direct website tools use.
-    page = record('website_audit', lambda: audit(url, browser_cookie=same_origin(url, config['store_url'])))
+    # The compliance route collects public evidence and never solves a host's browser cookie
+    # challenge: that stays a blocker. same_origin is kept for the direct website tools
+    # (Check my website, Check my website for broken links, read <url>).
+    page = record('website_audit', lambda: audit(url, browser_cookie=False))
     catalog = record('store_products', lambda: runner.run('store_products', {}))
     products = catalog.get('products', []) if catalog.get('ok') else []
     if not products:

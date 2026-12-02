@@ -626,7 +626,10 @@ def fetch(url: str, limit=1_000_000, timeout=10, *, browser_cookie=False):
     if not host_cookie_gate(text):
         return result
     if not browser_cookie:
-        raise RuntimeError("This host requires a browser cookie. Set it as your Website URL in Settings or open it in the browser.")
+        raise RuntimeError(
+            "This host requires a browser cookie. Use Check my website for the site in Settings "
+            "or read " + str(url) + " to read it directly; the compliance check does not use "
+            "browser cookies.")
     requested = urllib.parse.urlsplit(url)
     origin = urllib.parse.urlsplit(final)
     if (requested.scheme, requested.hostname, requested.port) != (origin.scheme, origin.hostname, origin.port):

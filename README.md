@@ -1,6 +1,6 @@
-# Desktop update (3.3.34)
+# Desktop update (3.3.37)
 
-See [Windows and Mac launch instructions and live acceptance checks](docs/desktop-recovery.md). The build notice now treats a shortcut's Windows 8.3 path and the macOS `/var` alias as the same folder, described under [3.3.34 changes](#3334-changes); the notice itself is under [3.3.33 changes](#3333-changes). Real model generation on your computer still requires live verification.
+See [Windows and Mac launch instructions and live acceptance checks](docs/desktop-recovery.md). `Tag-Strident-Release.ps1` now searches fetched refs when it resolves a release commit, described under [3.3.37 changes](#3337-changes). `Apply-Strident-Update` also checks that the desktop shortcut starts the folder it just updated and offers to retarget it, described under [3.3.36 changes](#3336-changes); the 3.3.35 compliance change is under [3.3.35 changes](#3335-changes), and the 3.3.34 shortcut-alias fix is under [3.3.34 changes](#3334-changes). Real model generation on your computer still requires live verification.
 
 ## Build version
 
@@ -21,6 +21,29 @@ It also checks the release signature first: a commit that carries `release_key.j
 
 No argument is needed, even when the branch tip is a later documentation commit: it reads the version from `pcs_agent/__init__.py`, then tags the commit that already carries tag `v3.3.30` or, when the tag is missing here, the newest commit that reports `__version__ = "3.3.27"` and carries a matching `SHA256SUMS.sig`. Before the first release key ships there is nothing to verify, so it falls back to the commit that set the version.
 It refuses to tag a commit whose build version differs, stops once the checkout ships `release_key.json` and no commit for the version has a valid signature (naming the commit it found and why), creates the annotated tag only when it is missing, pushes just `refs/tags/v3.3.30`, and confirms with `git ls-remote` that the remote reports the tag on that commit. Re-running it is safe: an existing tag is accepted only when it points at that commit, and a tag already published there is not pushed again. Pass `-Commit <sha>` (and `-Version` if the build file does not carry it yet) to tag a specific commit instead. It creates no GitHub release page and moves no branch.
+
+## 3.3.37 changes
+
+`Tag-Strident-Release.ps1` now searches fetched refs (`git log --all HEAD`) when it resolves a
+release commit with no `-Commit`, so the `fetching origin...` retry in an installed copy can find
+the release commit it just fetched. See [docs/verification.md](docs/verification.md).
+
+## 3.3.36 changes
+
+`Apply-Strident-Update` checks that the desktop shortcut starts the folder it just updated, and
+offers to retarget it (or create one) when the shortcut still names an older copy. A scripted
+update prints the `Create-Desktop-Shortcut.cmd` command instead of prompting. See
+[docs/verification.md](docs/verification.md).
+
+## 3.3.35 changes
+
+A compliance check reports a host's browser cookie challenge as a blocker instead of solving it, so
+the evidence route no longer replays a host's JavaScript challenge. `same_origin` stays in the
+direct website tools: `Check my website`, `Check my website for broken links` and `read <url>`
+still read the website in Settings through its challenge. The blocker now says `Use Check my
+website for the site in Settings or read <url> to read it directly; the compliance check does not
+use browser cookies.` See [docs/compliance-checks.md](docs/compliance-checks.md) and
+[docs/verification.md](docs/verification.md).
 
 ## 3.3.34 changes
 
@@ -268,7 +291,7 @@ Application source is covered by [LICENSE.md](LICENSE.md). Dependencies have the
 
 ## Update the existing installation
 
-Extract the package separately, run Apply-Strident-Update.cmd and select the existing folder containing main.py and .venv. If Strident is open from that folder the updater lists the processes and offers to close them. After the copy it checks the dependency pins, the file hashes, that `main` and the agent modules import headlessly, and one direct command against temporary data; the full test suite stays with the installer and CI. The updater backs up source, rolls source back on failure, reinstalling the dependency versions the installation had before the update. Files the new package no longer ships are removed and kept in the backup; settings and databases are never touched. Launch the selected folder and confirm the build and source folder in the task log header, for example `Strident.AI 3.3.25 | Source folder: ...`. The desktop shortcut points at the folder whose installer created it; starting a copy from any other folder prints the running and installed builds and folders first.
+Extract the package separately, run Apply-Strident-Update.cmd and select the existing folder containing main.py and .venv. If Strident is open from that folder the updater lists the processes and offers to close them. After the copy it checks the dependency pins, the file hashes, that `main` and the agent modules import headlessly, and one direct command against temporary data; the full test suite stays with the installer and CI. The updater backs up source, rolls source back on failure, reinstalling the dependency versions the installation had before the update. Files the new package no longer ships are removed and kept in the backup; settings and databases are never touched. Launch the selected folder and confirm the build and source folder in the task log header, for example `Strident.AI 3.3.25 | Source folder: ...`. The desktop shortcut points at the folder whose installer created it; starting a copy from any other folder prints the running and installed builds and folders first. After a successful update the updater checks the shortcut, names both folders when they differ, and offers to point it at the updated folder; a scripted update prints `Create-Desktop-Shortcut.cmd` instead of asking.
 
 ## Release signing
 

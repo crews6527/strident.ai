@@ -10,9 +10,9 @@ import time
 import unittest
 from unittest.mock import patch, Mock
 
-from apply_update import (check_not_running, install, installed_versions, manifest_files,
-                          restore_dependencies, running_processes, source_path_allowed,
-                          validate_target, verify)
+from apply_update import (check_not_running, ensure_desktop_shortcut, install, installed_versions,
+                          manifest_files, restore_dependencies, running_processes, shortcut_folder,
+                          source_path_allowed, validate_target, verify)
 from diagnose_install import installation_report, collect_model_evidence
 from pcs_agent.config import validate
 
@@ -263,6 +263,74 @@ class InstallationTests(unittest.TestCase):
         self.assertFalse(result['model_probe']['ok'])
         self.assertEqual(config,original)
         self.assertEqual(probe.call_args.args[0]['model'],'qwen3.5:2b')
+
+
+    def test_shortcut_folder_comes_from_the_launcher_or_working_directory(self):
+        script = self.root / 'installed' / 'Launch-Strident.cmd'
+        self.assertEqual(shortcut_folder('/d /s /c ""' + str(script) + '""', ''), script.parent)
+        self.assertEqual(shortcut_folder('', str(self.root)), self.root)
+        self.assertIsNone(shortcut_folder('', ''))
+
+    def test_shortcut_check_leaves_a_matching_shortcut_alone(self):
+        moved = []
+        with redirect_stdout(io.StringIO()) as output:
+            ensure_desktop_shortcut(
+                self.target, ask=lambda prompt: self.fail('prompted'), interactive=True, windows=True,
+                reader=lambda: {'exists': True, 'working_directory': str(self.target),
+                                'arguments': '/d /s /c ""' + str(self.target / 'Launch-Strident.cmd') + '""'},
+                retarget=moved.append)
+        self.assertEqual(moved, [])
+        self.assertIn('already starts this folder', output.getvalue())
+
+    def test_shortcut_check_offers_to_retarget_an_old_folder(self):
+        old = self.root / 'old'
+        prompts, moved = [], []
+        with redirect_stdout(io.StringIO()) as output:
+            ensure_desktop_shortcut(
+                self.target, ask=lambda prompt: prompts.append(prompt) or 'y', interactive=True, windows=True,
+                reader=lambda: {'exists': True, 'working_directory': str(old),
+                                'arguments': '/d /s /c ""' + str(old / 'Launch-Strident.cmd') + '""'},
+                retarget=moved.append)
+        self.assertEqual([Path(path).resolve() for path in moved], [self.target.resolve()])
+        self.assertEqual(len(prompts), 1)
+        self.assertIn('not the folder just updated', output.getvalue())
+        self.assertIn(str(old), output.getvalue())
+        self.assertIn('Desktop shortcut now starts this folder', output.getvalue())
+
+    def test_shortcut_check_respects_a_no_and_a_scripted_update(self):
+        old = self.root / 'old'
+        details = {'exists': True, 'working_directory': str(old),
+                   'arguments': '/d /s /c ""' + str(old / 'Launch-Strident.cmd') + '""'}
+        moved = []
+        with redirect_stdout(io.StringIO()) as output:
+            ensure_desktop_shortcut(self.target, ask=lambda prompt: 'n', interactive=True, windows=True,
+                                    reader=lambda: details, retarget=moved.append)
+        self.assertEqual(moved, [])
+        self.assertIn('Create-Desktop-Shortcut.cmd', output.getvalue())
+        with redirect_stdout(io.StringIO()) as output:
+            ensure_desktop_shortcut(self.target, ask=lambda prompt: self.fail('prompted'),
+                                    interactive=False, windows=True, reader=lambda: details,
+                                    retarget=moved.append)
+        self.assertEqual(moved, [])
+        self.assertIn('Create-Desktop-Shortcut.cmd', output.getvalue())
+
+    def test_shortcut_check_offers_to_create_a_missing_shortcut(self):
+        moved = []
+        with redirect_stdout(io.StringIO()):
+            ensure_desktop_shortcut(self.target, ask=lambda prompt: 'yes', interactive=True, windows=True,
+                                    reader=lambda: {'exists': False}, retarget=moved.append)
+        self.assertEqual([Path(path).resolve() for path in moved], [self.target.resolve()])
+
+    def test_shortcut_failure_leaves_the_completed_update_alone(self):
+        old = self.root / 'old'
+        details = {'exists': True, 'working_directory': str(old),
+                   'arguments': '/d /s /c ""' + str(old / 'Launch-Strident.cmd') + '""'}
+        def deny(_target): raise RuntimeError('Access denied')
+        with redirect_stdout(io.StringIO()) as output:
+            ensure_desktop_shortcut(self.target, ask=lambda prompt: 'y', interactive=True, windows=True,
+                                    reader=lambda: details, retarget=deny)
+        self.assertIn('could not be retargeted', output.getvalue())
+        self.assertIn('Create-Desktop-Shortcut.cmd', output.getvalue())
 
 
 if __name__ == '__main__': unittest.main()

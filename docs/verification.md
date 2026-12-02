@@ -1,4 +1,4 @@
-# Verification: 3.3.34
+# Verification: 3.3.37
 
 Checks run December 2, 2026 on Windows 11 with CPython 3.12.10 in the package virtual
 environment, and earlier on Linux with CPython 3.12. On Linux, Qt loaded offscreen from a venv
@@ -7,11 +7,50 @@ GUI tests in `tests/test_ui.py` executed and the page sizes below were measured;
 Windows desktop, a real Ollama generation, the Tailscale phone path and the release tag itself were
 not exercised, and each is listed under [Not verified](#not-verified-here). Records for earlier
 builds are in [verification history](history/verification.md) and are not evidence for this
-release; the 3.3.15–3.3.33 checks listed below were re-run unchanged by the full suite on this
+release; the 3.3.15–3.3.36 checks listed below were re-run unchanged by the full suite on this
 tree.
 
 ## What changed in this release
 
+- (3.3.37) `Tag-Strident-Release.ps1` with no `-Commit` searches fetched refs when resolving the
+  release commit. The fetch retry already ran `git fetch origin`, but `Find-ReleaseCommit` used
+  `git log --format=%H -- pcs_agent/__init__.py release_key.json SHA256SUMS.sig`, which walks only
+  HEAD; an installed copy whose files report the new version but whose HEAD is an older commit
+  therefore still stopped with `Could not find a commit that reports __version__ = "..."` after a
+  successful fetch. The search is now `git log --all HEAD`, so the fetched
+  `origin/strident.ai` ref participates. The retry also throws `git fetch <remote> failed` when the
+  fetch fails; previously it fell through to the generic `Could not find a commit` message. The
+  regression test `tests.test_release_tag_flow.FetchedReleaseCommitTests.test_fetch_retry_in_an_installed_copy_finds_the_new_release_commit`
+  builds a bare remote, pushes a 3.3.31 commit on `strident.ai`, copies an installed checkout whose
+  working files report 3.3.31 while HEAD and `refs/remotes/origin/strident.ai` still point at the
+  3.3.30 commit, and runs the real script there with no `-Commit` and no `-DryRun`. The script's own
+  `git fetch origin` must reveal the release commit; the test asserts the fetch message, the
+  resolved commit, and that `v3.3.31` was pushed to the remote at that commit.
+- (3.3.36) `Apply-Strident-Update` checks the desktop shortcut starts the folder it just updated.
+  `ensure_desktop_shortcut` in `apply_update.py` reads `Strident.AI.lnk` from Windows'
+  `DesktopDirectory` (including a OneDrive-redirected desktop) through PowerShell, takes the
+  installation folder from the `Launch-Strident.cmd` path in the shortcut's arguments (falling back
+  to its working directory), and compares both folders after resolving them. When they differ it
+  prints both and asks `Point the desktop shortcut at the updated folder? [Y/n]`; yes runs the
+  updated folder's `Create-Desktop-Shortcut.ps1`, no prints the `Create-Desktop-Shortcut.cmd`
+  command. A missing shortcut gets the same create offer. A scripted update (redirected stdin)
+  never prompts and prints the command instead, and a shortcut read or write failure leaves the
+  completed update alone. The check also runs after the installed-updater delegation path returns
+  zero, and is skipped on macOS. Covered by six cases in `tests.test_install_update`, including
+  matching, mismatch, refusal, missing, scripted and failed-retarget.
+- (3.3.35) The compliance route reports a host cookie challenge instead of solving it.
+  `pcs_agent/compliance.py` passes `browser_cookie=False` again, so
+  `Check my website for compliance` on `https://promptcopystudio.42web.io` collects the
+  challenge page as a blocker, as `docs/compliance-checks.md` states; `same_origin` stays in
+  `ToolRunner.website_audit`, `website_links` and `read_web`, so the direct tools still solve the
+  configured site's challenge. `pcs_agent/tools.py` now says `This host requires a browser cookie.
+  Use Check my website for the site in Settings or read <url> to read it directly; the compliance
+  check does not use browser cookies.` Covered by the replaced 3.3.28 pair:
+  `tests.test_compliance.ComplianceTests.test_compliance_route_never_uses_a_browser_cookie`
+  (configured and other hosts both pass `browser_cookie=False`) and
+  `test_cookie_blocker_names_the_direct_routes` (the real `fetch` gate message names
+  `Check my website` and `read https://gated.example.com/page`). The full suite passes on this
+  computer; the live gated site was not requested again.
 - (3.3.34) The Windows CI suite added in 3.3.33 caught a real Windows-only failure on its first
   run (run `46916756206`): `test_launch_from_the_shortcut_folder_is_silent` failed on
   `windows-latest` (and on `macos-15-intel`) with `Running build 3.3.33 in

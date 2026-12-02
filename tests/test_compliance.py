@@ -13,6 +13,7 @@ from pcs_agent.compliance import request_url
 from pcs_agent.config import validate
 from pcs_agent.runtime import Controller, execute, worker_entry
 from pcs_agent.storage import State
+from pcs_agent.tools import fetch
 from PyQt6.QtWidgets import QApplication
 from pcs_agent.ui import ConsoleWindow
 
@@ -61,13 +62,25 @@ class ComplianceTests(unittest.TestCase):
         self.last_fetch = fetch
         return result, events
 
-    def test_configured_site_may_solve_its_cookie_challenge(self):
+    def test_compliance_route_never_uses_a_browser_cookie(self):
+        # 3.3.28 let this route solve the configured host's challenge; 3.3.35 reports it instead,
+        # while the direct website tools keep same_origin.
         self.run_request()
-        self.assertTrue(self.last_fetch.call_args.kwargs['browser_cookie'])
-
-    def test_another_hosts_cookie_challenge_stays_a_blocker(self):
+        self.assertFalse(self.last_fetch.call_args.kwargs['browser_cookie'])
         self.run_request(command='/compliance https://other.example.com')
         self.assertFalse(self.last_fetch.call_args.kwargs['browser_cookie'])
+
+    def test_cookie_blocker_names_the_direct_routes(self):
+        challenge = '<script src="/aes.js"></script>__test= slowAES.decrypt(c,2,a,b)'
+        url = 'https://gated.example.com/page'
+        with patch('pcs_agent.tools._fetch_once',
+                   return_value=(challenge, url, 'text/html', False)):
+            with self.assertRaises(RuntimeError) as caught:
+                fetch(url)
+        message = str(caught.exception)
+        self.assertIn('Check my website', message)
+        self.assertIn('read ' + url, message)
+        self.assertIn('compliance check does not use browser cookies', message)
 
     def test_full_request_bypasses_unavailable_model_and_preserves_all_items(self):
         result, events = self.run_request()

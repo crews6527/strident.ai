@@ -6,6 +6,57 @@ and Check-Strident (`diagnose_install.py`) all read that constant. The newest en
 must match it — `tests/test_version.py` fails the build when they disagree — and each
 release is tagged `v<version>` in Git.
 
+## [3.3.37] - 2026-12-02
+
+- `Tag-Strident-Release.ps1` with no `-Commit` now searches fetched refs as well as HEAD when it
+  resolves the release commit. The script printed `fetching origin...` and then ran
+  `git log --format=%H -- pcs_agent/__init__.py ...`, which walks only HEAD; in an installed copy
+  whose working files report the new version but whose HEAD is an older commit, a successful fetch
+  still ended in `Could not find a commit that reports __version__ = "..."`. The search is now
+  `git log --all HEAD`, so `origin/strident.ai` participates. The no-argument fetch retry now also
+  stops with `git fetch <remote> failed` when the fetch fails, instead of silently reporting that
+  the commit is missing. `tests/test_release_tag_flow.py` builds a bare remote, pushes a 3.3.31
+  commit, copies an installed checkout whose HEAD and remote-tracking ref still point at the 3.3.30
+  commit, and runs the script there with no `-Commit`; the script's own fetch must reveal the
+  release commit, and the test asserts it was tagged and pushed to the remote.
+- The build constant, this changelog, the README, START-HERE and the integrity manifest report
+  3.3.37.
+
+## [3.3.36] - 2026-12-02
+
+- `Apply-Strident-Update` now checks the desktop shortcut after a successful update instead of
+  leaving the previous copy's shortcut in place. `ensure_desktop_shortcut` in `apply_update.py`
+  reads `Strident.AI.lnk` from the signed-in user's desktop (through Windows `DesktopDirectory`, so
+  a OneDrive-redirected desktop is included), takes the installation folder from the
+  `Launch-Strident.cmd` path in the shortcut's arguments (falling back to its working directory),
+  and compares the resolved folders. When the shortcut still names another copy it prints both
+  folders and asks `Point the desktop shortcut at the updated folder? [Y/n]`; yes runs the updated
+  folder's `Create-Desktop-Shortcut.ps1`, no prints the `Create-Desktop-Shortcut.cmd` command. A
+  missing shortcut is offered the same way. A scripted update (redirected stdin, CI) never prompts
+  and prints the command, and a failed read or write leaves the completed update alone. The check
+  runs on the downloaded updater and again after the installed-updater delegation path returns
+  zero; non-Windows updates skip it. Covered by six cases in
+  `tests.test_install_update.InstallationTests`.
+- The build constant, this changelog, the README, START-HERE and the integrity manifest report
+  3.3.36.
+
+## [3.3.35] - 2026-12-02
+
+- The compliance route no longer solves a host's browser cookie challenge. 3.3.28 passed
+  `browser_cookie=same_origin(url, config['store_url'])` in `pcs_agent/compliance.py`, so a gated
+  Settings website could be read during a compliance check, but that made the evidence route
+  replay the host's JavaScript challenge even though `docs/compliance-checks.md` says it uses no
+  browser-cookie bypass. The compliance check passes `browser_cookie=False` again and the
+  challenge remains a blocker. `same_origin` is unchanged in the direct tools: `Check my website`,
+  `Check my website for broken links` and `read <url>` still solve the configured site's challenge.
+  The blocker message now names those routes instead of Settings alone: `This host requires a
+  browser cookie. Use Check my website for the site in Settings or read <url> to read it directly;
+  the compliance check does not use browser cookies.` Replaces the 3.3.28 tests with
+  `tests.test_compliance.ComplianceTests.test_compliance_route_never_uses_a_browser_cookie` and
+  `test_cookie_blocker_names_the_direct_routes`.
+- The build constant, this changelog, the README, START-HERE and the integrity manifest report
+  3.3.35.
+
 ## [3.3.34] - 2026-12-02
 
 - The build notice compares the same folder through its platform aliases. 3.3.33 resolved the

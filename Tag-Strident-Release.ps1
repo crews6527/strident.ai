@@ -118,7 +118,9 @@ function Find-ReleaseCommit {
     # Otherwise prefer the newest commit that reports this version and carries a matching
     # signature. Commits that touch the version or the key files are the candidates: a signed
     # release commit can change nothing but release_key.json, SHA256SUMS.txt and SHA256SUMS.sig.
-    $history = @(& git log --format=%H -- 'pcs_agent/__init__.py' 'release_key.json' 'SHA256SUMS.sig' 2>$null)
+    # --all includes the remote-tracking refs a fetch just updated, so an installed copy whose
+    # HEAD is an older commit still finds the release commit the fetch brought in.
+    $history = @(& git log --all HEAD --format=%H -- 'pcs_agent/__init__.py' 'release_key.json' 'SHA256SUMS.sig' 2>$null)
     $setVersion = $null
     $reasons = @()
     foreach ($candidate in $history) {
@@ -284,7 +286,8 @@ try {
         if (-not $sha -and -not $DryRun) {
             Write-Host "The release commit for $Version is not in this clone; fetching $Remote..."
             & git fetch $Remote 2>&1 | Out-Null
-            if ($LASTEXITCODE -eq 0) { $sha = Find-ReleaseCommit $tag $Version }
+            if ($LASTEXITCODE -ne 0) { throw "git fetch $Remote failed. Confirm this clone can read $Remote, then run this again." }
+            $sha = Find-ReleaseCommit $tag $Version
             if (-not $sha -and $script:ResolutionProblem) { throw $script:ResolutionProblem }
         }
         if (-not $sha) {
