@@ -1,4 +1,4 @@
-# Verification: 3.3.31
+# Verification: 3.3.32
 
 Checks run December 2, 2026 on Windows 11 with CPython 3.12.10 in the package virtual
 environment, and earlier on Linux with CPython 3.12. On Linux, Qt loaded offscreen from a venv
@@ -7,11 +7,18 @@ GUI tests in `tests/test_ui.py` executed and the page sizes below were measured;
 Windows desktop, a real Ollama generation, the Tailscale phone path and the release tag itself were
 not exercised, and each is listed under [Not verified](#not-verified-here). Records for earlier
 builds are in [verification history](history/verification.md) and are not evidence for this
-release; the 3.3.15–3.3.30 checks listed below were re-run unchanged by the full suite on this
+release; the 3.3.15–3.3.31 checks listed below were re-run unchanged by the full suite on this
 tree.
 
 ## What changed in this release
 
+- (3.3.32) A typed tool name and a wake word after an app name take their direct routes.
+  `direct_command("system_health")` returned no match before, so the request was treated as
+  writing and no tool was offered; it now returns `('system_health', {})` beside `System health`.
+  `open_app("Notepad Strident")` looked up an app by that name and raised; it now launches the
+  registered `notepad` executable, while `open_app("Strident")` still looks up an app named
+  Strident. Covered by `tests.test_core.RoutingTests.test_a_typed_tool_name_routes_directly` and
+  `tests.test_core.ToolTests.test_wake_word_after_the_app_name_is_not_part_of_the_app`.
 - (3.3.31) `Install-Strident.ps1` completes its verification step on Windows. Five tests failed there
   for platform reasons and no assertion was relaxed: `text_file` in `pcs_agent/store.py` returns a
   caption with one line ending, the caption and updater tests resolve the temporary root they

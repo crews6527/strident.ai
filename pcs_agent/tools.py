@@ -124,9 +124,10 @@ WEATHER_FILLER = re.compile(
     r"week|weekend|month)|next (?:few )?days|the (?:day|week|weekend|moment|minute)|at the moment|"
     r"at (?:noon|midnight|sunrise|sunset)|like|please)\b", re.I)
 WEATHER_HERE = {"here", "my area", "my location", "my city", "my town", "the area", "the city", "outside"}
-# A wake word is addressed to the assistant, not part of the place: "temp in columbia,
-# missouri strident" must ask for Columbia, Missouri.
-WEATHER_WAKE_WORD = re.compile(r"(?:^|[\s,;:]+)strident(?:\.ai)?$", re.I)
+# A wake word is addressed to the assistant, not part of a place or app name: "temp in
+# columbia, missouri strident" asks for Columbia, Missouri, and "open notepad strident"
+# asks for Notepad.
+TRAILING_WAKE_WORD = re.compile(r"(?:^|[\s,;:]+)strident(?:\.ai)?$", re.I)
 
 
 def clean_place(value: str) -> str:
@@ -139,7 +140,7 @@ def clean_place(value: str) -> str:
             break
         place = trimmed
     place = re.sub(r"\s+", " ", place).strip(' "').strip(" ,;:.!?'")
-    place = WEATHER_WAKE_WORD.sub("", place).strip(' "').strip(" ,;:.!?'")
+    place = TRAILING_WAKE_WORD.sub("", place).strip(' "').strip(" ,;:.!?'")
     return "" if place.casefold() in WEATHER_HERE else place[:120]
 
 
@@ -415,7 +416,8 @@ def direct_command(text: str):
     match = re.fullmatch(r"(?:read file|/file)\s+(.+)", clean, re.I)
     if match:
         return "read_file", {"path": match.group(1).strip('"')}
-    if lower in {"system health", "check system health", "show cpu", "check cpu"}:
+    if lower in {"system health", "check system health", "show cpu", "check cpu",
+                 "system_health", "/system_health"}:
         return "system_health", {}
     if lower in {"show my instagram queue", "list my instagram queue"}:
         return "instagram_queue", {}
@@ -681,7 +683,11 @@ class ToolRunner:
         return getattr(self, name)(**arguments)
 
     def open_app(self, app: str) -> dict:
-        name = ALIASES.get(app.strip().casefold(), app.strip().casefold())
+        # "open notepad strident" names Notepad: a trailing wake word is not part of the app.
+        named = TRAILING_WAKE_WORD.sub("", str(app).strip()).strip(" ,;:.")
+        if named:
+            app = named
+        name = ALIASES.get(app.casefold(), app.casefold())
         if name in {"browser", "web browser", "default browser"}:
             return self.open_url("https://www.bing.com")
         custom = {ALIASES.get(k.casefold(), k.casefold()): v for k, v in self.config["apps"].items()}

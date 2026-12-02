@@ -6,6 +6,21 @@ and Check-Strident (`diagnose_install.py`) all read that constant. The newest en
 must match it — `tests/test_version.py` fails the build when they disagree — and each
 release is tagged `v<version>` in Git.
 
+## [3.3.32] - 2026-12-02
+
+- A typed tool name takes its direct route. `system_health` matched no direct command, so the
+  request was classified as writing, no tools were offered, and it could only end in the Ollama
+  timeout reported from a 3.3.27 console while the CPU/memory tool needed no model at all. The
+  direct checks now recognize `system_health` and `/system_health` beside `System health`.
+- A wake word after an app name is not part of the app. `open notepad strident` looked up an app
+  named `notepad strident` and ended `NEEDS ATTENTION`, while `strident open notepad` has worked
+  since 3.3.29. `open_app` now removes one trailing wake word, the same rule `clean_place` already
+  used for a weather place; an app actually named `Strident` is still looked up by that name, a
+  registered app with the same name still wins, and a command with a second action still goes to
+  the model.
+- The build constant, this changelog, the README, START-HERE and the integrity manifest report
+  3.3.32.
+
 ## [3.3.31] - 2026-12-02
 
 - `Install-Strident.ps1` verifies a build by running the whole suite, and on Windows five tests

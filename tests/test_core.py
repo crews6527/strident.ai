@@ -63,6 +63,10 @@ class RoutingTests(unittest.TestCase):
         self.assertEqual(direct_command("Open Strident"), ("open_app", {"app": "Strident"}))
         self.assertIsNone(direct_command("Strident open Notepad and search the web"))
 
+    def test_a_typed_tool_name_routes_directly(self):
+        self.assertEqual(direct_command("system_health"), ("system_health", {}))
+        self.assertEqual(direct_command("System health"), ("system_health", {}))
+
     def test_web_capability_command(self):
         self.assertEqual(direct_command("Can you access the web?"), ("check_web", {}))
         self.assertEqual(direct_command("Can you check my internet connection please?"), ("check_web", {}))
@@ -251,6 +255,21 @@ class ToolTests(unittest.TestCase):
         self.assertFalse(launch.call_args.kwargs["shell"])
         self.assertEqual(result["pid"], 123)
         self.assertIn("not independently verified", result["verification"])
+
+    def test_wake_word_after_the_app_name_is_not_part_of_the_app(self):
+        exe = self.root / "notepad.exe"
+        exe.write_bytes(b"placeholder")
+        self.runner.config["apps"] = {"notepad": str(exe)}
+        fake = Mock(pid=124)
+        fake.poll.return_value = None
+        with patch("pcs_agent.tools.subprocess.Popen", return_value=fake) as launch, \
+                patch("pcs_agent.tools.time.sleep"):
+            self.runner.open_app("Notepad Strident")
+        self.assertEqual(launch.call_args.args[0], [str(exe)])
+        # An app actually named Strident is still looked up by that name.
+        with patch("pcs_agent.tools.platform.system", return_value="Windows"), \
+                self.assertRaisesRegex(FileNotFoundError, "Strident"):
+            self.runner.open_app("Strident")
 
     WEATHER = json.dumps({
         "nearest_area": [{"areaName": [{"value": "Columbia"}], "region": [{"value": "Missouri"}],

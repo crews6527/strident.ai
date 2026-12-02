@@ -1,10 +1,10 @@
-# Desktop update (3.3.31)
+# Desktop update (3.3.32)
 
-See [Windows and Mac launch instructions and live acceptance checks](docs/desktop-recovery.md). The installer's verification step now completes on Windows, described under [3.3.31 changes](#3331-changes); the 3.3.30 marketing write is under [3.3.30 changes](#3330-changes). Real model generation on your computer still requires live verification.
+See [Windows and Mac launch instructions and live acceptance checks](docs/desktop-recovery.md). A typed tool name and a wake word after an app name now take their direct routes, described under [3.3.32 changes](#3332-changes); the 3.3.31 installer verification is under [3.3.31 changes](#3331-changes). Real model generation on your computer still requires live verification.
 
 ## Build version
 
-The build identifies itself with `pcs_agent.__version__`. The console title, the task log, `apply_update.py` and Check-Strident (`diagnose_install.py`) read that constant rather than this page. [CHANGELOG.md](CHANGELOG.md) records every release, the current release is tagged `v3.3.31` in Git, and Check-Strident fails when the installed constant and the newest changelog entry disagree.
+The build identifies itself with `pcs_agent.__version__`. The console title, the task log, `apply_update.py` and Check-Strident (`diagnose_install.py`) read that constant rather than this page. [CHANGELOG.md](CHANGELOG.md) records every release, the current release is tagged `v3.3.32` in Git, and Check-Strident fails when the installed constant and the newest changelog entry disagree.
 
 ## Tag a release
 
@@ -21,6 +21,14 @@ It also checks the release signature first: a commit that carries `release_key.j
 
 No argument is needed, even when the branch tip is a later documentation commit: it reads the version from `pcs_agent/__init__.py`, then tags the commit that already carries tag `v3.3.30` or, when the tag is missing here, the newest commit that reports `__version__ = "3.3.27"` and carries a matching `SHA256SUMS.sig`. Before the first release key ships there is nothing to verify, so it falls back to the commit that set the version.
 It refuses to tag a commit whose build version differs, stops once the checkout ships `release_key.json` and no commit for the version has a valid signature (naming the commit it found and why), creates the annotated tag only when it is missing, pushes just `refs/tags/v3.3.30`, and confirms with `git ls-remote` that the remote reports the tag on that commit. Re-running it is safe: an existing tag is accepted only when it points at that commit, and a tag already published there is not pushed again. Pass `-Commit <sha>` (and `-Version` if the build file does not carry it yet) to tag a specific commit instead. It creates no GitHub release page and moves no branch.
+
+## 3.3.32 changes
+
+`system_health` typed as a command now runs the CPU and memory check directly; before, it matched
+no direct command, was classified as writing, and was offered no tools, so it could only end in an
+Ollama timeout for work that needs no model. `open notepad strident` now launches Notepad: a
+trailing wake word is not part of the app name, the same rule a weather place already used. An app
+actually named `Strident` is still looked up by that name. See [docs/verification.md](docs/verification.md).
 
 ## 3.3.31 changes
 
