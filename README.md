@@ -1,10 +1,10 @@
-# Desktop update (3.3.30)
+# Desktop update (3.3.31)
 
-See [Windows and Mac launch instructions and live acceptance checks](docs/desktop-recovery.md). A grounded marketing write is now answered as writing whatever the quoted page says, described under [3.3.30 changes](#3330-changes); the 3.3.29 wake-word routing is under [3.3.29 changes](#3329-changes). Real model generation on your computer still requires live verification.
+See [Windows and Mac launch instructions and live acceptance checks](docs/desktop-recovery.md). The installer's verification step now completes on Windows, described under [3.3.31 changes](#3331-changes); the 3.3.30 marketing write is under [3.3.30 changes](#3330-changes). Real model generation on your computer still requires live verification.
 
 ## Build version
 
-The build identifies itself with `pcs_agent.__version__`. The console title, the task log, `apply_update.py` and Check-Strident (`diagnose_install.py`) read that constant rather than this page. [CHANGELOG.md](CHANGELOG.md) records every release, the current release is tagged `v3.3.30` in Git, and Check-Strident fails when the installed constant and the newest changelog entry disagree.
+The build identifies itself with `pcs_agent.__version__`. The console title, the task log, `apply_update.py` and Check-Strident (`diagnose_install.py`) read that constant rather than this page. [CHANGELOG.md](CHANGELOG.md) records every release, the current release is tagged `v3.3.31` in Git, and Check-Strident fails when the installed constant and the newest changelog entry disagree.
 
 ## Tag a release
 
@@ -19,8 +19,19 @@ Run `-DryRun` first: it resolves the same commit and reports it without creating
 
 It also checks the release signature first: a commit that carries `release_key.json` must carry a matching `SHA256SUMS.sig`, and the tag message records which key verified it, or that the commit is unsigned. Pass `-VerifySignature` to run only that check and exit 0 or 1 without creating or pushing anything; `tests\tag_signature_smoke.ps1` walks a scratch repository through unsigned, missing, stale and matching signatures so the refusal can be seen.
 
-No argument is needed, even when the branch tip is a later documentation commit: it reads the version from `pcs_agent/__init__.py`, then tags the commit that already carries tag `v3.3.27` or, when the tag is missing here, the newest commit that reports `__version__ = "3.3.27"` and carries a matching `SHA256SUMS.sig`. Before the first release key ships there is nothing to verify, so it falls back to the commit that set the version.
-It refuses to tag a commit whose build version differs, stops once the checkout ships `release_key.json` and no commit for the version has a valid signature (naming the commit it found and why), creates the annotated tag only when it is missing, pushes just `refs/tags/v3.3.27`, and confirms with `git ls-remote` that the remote reports the tag on that commit. Re-running it is safe: an existing tag is accepted only when it points at that commit, and a tag already published there is not pushed again. Pass `-Commit <sha>` (and `-Version` if the build file does not carry it yet) to tag a specific commit instead. It creates no GitHub release page and moves no branch.
+No argument is needed, even when the branch tip is a later documentation commit: it reads the version from `pcs_agent/__init__.py`, then tags the commit that already carries tag `v3.3.30` or, when the tag is missing here, the newest commit that reports `__version__ = "3.3.27"` and carries a matching `SHA256SUMS.sig`. Before the first release key ships there is nothing to verify, so it falls back to the commit that set the version.
+It refuses to tag a commit whose build version differs, stops once the checkout ships `release_key.json` and no commit for the version has a valid signature (naming the commit it found and why), creates the annotated tag only when it is missing, pushes just `refs/tags/v3.3.30`, and confirms with `git ls-remote` that the remote reports the tag on that commit. Re-running it is safe: an existing tag is accepted only when it points at that commit, and a tag already published there is not pushed again. Pass `-Commit <sha>` (and `-Version` if the build file does not carry it yet) to tag a specific commit instead. It creates no GitHub release page and moves no branch.
+
+## 3.3.31 changes
+
+`Install-Strident.ps1` verifies the install by running the whole suite. Five tests depended on the
+platform rather than the app and failed on Windows, so a good build ended with
+`Verification failed. Do not replace the existing installation.` The caption handoff now reads
+`caption.txt` with one line ending (Windows editors save CRLF), two tests resolve the temporary root
+instead of comparing the upper-case `TEMP` spelling with the app's canonical path, the launch-guard
+test releases its child's working directory before the temporary folder is removed, and the
+coding-cancel test waits against one 20-second deadline instead of two seconds per event. Every
+assertion is unchanged; see [docs/verification.md](docs/verification.md).
 
 ## 3.3.30 changes
 

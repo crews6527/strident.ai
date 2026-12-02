@@ -207,15 +207,22 @@ class CodingTests(unittest.TestCase):
             controller=Controller(events.put,worker=coding_wait_worker)
             try:
                 task=controller.submit('/code demo write tests',self.config)
-                deadline=time.monotonic()+5
+                deadline=time.monotonic()+20
+                def next_event():
+                    # One deadline for the whole wait: a cold child start can exceed a fixed
+                    # two-second gap between events on Windows.
+                    while time.monotonic()<deadline:
+                        try: return events.get(timeout=.2)
+                        except queue.Empty: pass
+                    self.fail('the coding worker did not report before the deadline')
                 observed=None
-                while time.monotonic()<deadline:
-                    event=events.get(timeout=2)
+                while True:
+                    event=next_event()
                     if event['kind']=='tool':
                         observed=event['result']; controller.cancel_task(task); break
                 self.assertIsNotNone(observed)
-                while time.monotonic()<deadline:
-                    event=events.get(timeout=2)
+                while True:
+                    event=next_event()
                     if event['kind']=='result': break
                 self.assertEqual(event['status'],'cancelled')
                 self.assertEqual(event['evidence'][0]['pid'],observed['pid'])

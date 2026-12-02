@@ -6,6 +6,24 @@ and Check-Strident (`diagnose_install.py`) all read that constant. The newest en
 must match it — `tests/test_version.py` fails the build when they disagree — and each
 release is tagged `v<version>` in Git.
 
+## [3.3.31] - 2026-12-02
+
+- `Install-Strident.ps1` verifies a build by running the whole suite, and on Windows five tests
+  failed for reasons of the platform rather than the app, so the installer reported
+  `Verification failed. Do not replace the existing installation.` after a good install. The
+  caption handoff read `caption.txt` as raw bytes, so a file the app had written with Windows line
+  endings came back with `\r\n` while the same file read as text had `\n`; `text_file` in
+  `pcs_agent/store.py` now returns one line ending. Two tests spelled the temporary root from the
+  upper-case `TEMP` variable and compared it with the app's resolved canonical path, so they now
+  resolve the root they create. The launch-guard test left its child holding the folder as its
+  working directory past `tearDown`, which runs before `addCleanup`, so the temporary folder could
+  not be removed (`WinError 32`); the test now kills and waits for the child in a `finally`. The
+  coding-cancel test allowed two seconds between queue events, which a cold child start can exceed
+  on Windows; it now waits against one 20-second deadline. Every assertion is unchanged, and the
+  full suite passes on Windows, so the installer's verification step succeeds.
+- The build constant, this changelog, the README, START-HERE and the integrity manifest report
+  3.3.31.
+
 ## [3.3.30] - 2026-12-01
 
 - A grounded marketing write is answered as writing, whatever the page it quotes contains. The

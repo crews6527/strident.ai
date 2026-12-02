@@ -1,4 +1,4 @@
-STRIDENT.AI 3.3.30 DESKTOP UPDATE
+STRIDENT.AI 3.3.31 DESKTOP UPDATE
 
 Windows: Install-Strident.cmd, then Launch-Strident.cmd.
 Mac: In Terminal, enter the extracted app folder, then run:
@@ -12,6 +12,8 @@ Your personal settings and projects are not reset.
 
 This build handles Qt callback exceptions without aborting the window.
 An exception still means the affected action failed. Review its message.
+3.3.31: Install-Strident.cmd verifies the install on Windows instead of reporting
+failure after five platform-dependent tests; no assertion was relaxed.
 
 3.3.6: text requests are answered without being forced through tools; the model
 wait, context and reply budgets are larger; streamed text is journaled in batches;

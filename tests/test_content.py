@@ -15,7 +15,8 @@ class ContentTests(unittest.TestCase):
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory()
         self.addCleanup(self.temp.cleanup)
-        self.root = Path(self.temp.name)
+        # Windows spells TEMP in upper case; the app answers with the resolved, canonical path.
+        self.root = Path(self.temp.name).resolve()
         self.content = self.root / "content"
         self.content.mkdir()
         self.config = validate({"data_dir": str(self.root / "state"), "workspace": str(self.root),

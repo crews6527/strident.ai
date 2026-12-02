@@ -59,7 +59,9 @@ def text_file(path, limit=128000):
         raw = stream.read(limit + 1)
     if len(raw) > limit or b"\0" in raw:
         raise ValueError("Content file is binary or exceeds its size limit.")
-    return raw.decode("utf-8-sig")
+    text = raw.decode("utf-8-sig")
+    # A Windows editor saves CRLF; the caption handoff uses the same text the queue shows.
+    return text.replace("\r\n", "\n").replace("\r", "\n")
 
 
 def web_address(value):

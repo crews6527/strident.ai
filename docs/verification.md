@@ -1,16 +1,26 @@
-# Verification: 3.3.30
+# Verification: 3.3.31
 
-Checks run December 1, 2026 (UTC) on Linux with CPython 3.12. Qt loaded offscreen here from a venv
+Checks run December 2, 2026 on Windows 11 with CPython 3.12.10 in the package virtual
+environment, and earlier on Linux with CPython 3.12. On Linux, Qt loaded offscreen from a venv
 built from `requirements.txt`, with its system libraries extracted into a local directory, so the
 GUI tests in `tests/test_ui.py` executed and the page sizes below were measured; the packaged
 Windows desktop, a real Ollama generation, the Tailscale phone path and the release tag itself were
 not exercised, and each is listed under [Not verified](#not-verified-here). Records for earlier
 builds are in [verification history](history/verification.md) and are not evidence for this
-release; the 3.3.15–3.3.29 checks listed below were re-run unchanged by the full suite on this
+release; the 3.3.15–3.3.30 checks listed below were re-run unchanged by the full suite on this
 tree.
 
 ## What changed in this release
 
+- (3.3.31) `Install-Strident.ps1` completes its verification step on Windows. Five tests failed there
+  for platform reasons and no assertion was relaxed: `text_file` in `pcs_agent/store.py` returns a
+  caption with one line ending, the caption and updater tests resolve the temporary root they
+  create, the launch-guard test kills and waits for its child before the temporary folder is
+  removed, and the coding-cancel test waits against one 20-second deadline. The full suite
+  (`python -m unittest discover -s tests -v`, CPython 3.12.10, `QT_QPA_PLATFORM=offscreen`,
+  `PYTHONUTF8=1`) ran 399 tests with `OK (skipped=2)`; the same command on 3.3.30 reported
+  `FAILED (failures=3, errors=2, skipped=2)`. `verify_app.py` runs this same suite, so the
+  installer's verification step uses it unchanged.
 - (3.3.30) A grounded marketing write is answered as writing, verified against the live page.
   `ToolRunner.website_audit` on `https://promptcopystudio.42web.io` returned `ok: true`,
   title `Products | Prompt Copy Studio`, no issues and 4000 characters of page text in 1.75s, and

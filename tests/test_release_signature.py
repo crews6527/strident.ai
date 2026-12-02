@@ -56,7 +56,8 @@ def sign(manifest_bytes, key_id='test-release-1'):
 class ReleaseSignatureTests(unittest.TestCase):
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory()
-        self.root = Path(self.temp.name)
+        # Windows spells TEMP in upper case; the updater answers with the resolved path.
+        self.root = Path(self.temp.name).resolve()
         self.package = self.root/'package'
         for name, body in FILES.items():
             path = self.package/name

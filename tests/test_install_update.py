@@ -192,16 +192,20 @@ class InstallationTests(unittest.TestCase):
         (self.target / 'guard_strident.py').write_text('import time\ntime.sleep(20)\n', encoding='utf-8')
         child = subprocess.Popen([sys.executable, str(self.target / 'guard_strident.py'), '--child'],
                                  cwd=self.target)
-        self.addCleanup(child.wait)
-        self.addCleanup(child.kill)
-        found = []
-        with patch('apply_update.interpreter', return_value=Path(sys.executable)):
-            for _ in range(10):
-                found = running_processes(self.target)
-                if any(item['pid'] == child.pid for item in found):
-                    break
-                time.sleep(0.2)
-        self.assertIn(child.pid, [item['pid'] for item in found])
+        try:
+            found = []
+            with patch('apply_update.interpreter', return_value=Path(sys.executable)):
+                for _ in range(10):
+                    found = running_processes(self.target)
+                    if any(item['pid'] == child.pid for item in found):
+                        break
+                    time.sleep(0.2)
+            self.assertIn(child.pid, [item['pid'] for item in found])
+        finally:
+            # tearDown runs before addCleanup, so release the child's working directory here
+            # or Windows cannot remove the temporary folder (WinError 32).
+            child.kill()
+            child.wait()
 
     def test_new_source_folder_cannot_be_mistaken_for_existing_installation(self):
         with self.assertRaisesRegex(ValueError,'extracted update'): validate_target(self.source,self.files,self.source)
