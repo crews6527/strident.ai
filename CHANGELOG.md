@@ -6,6 +6,24 @@ and Check-Strident (`diagnose_install.py`) all read that constant. The newest en
 must match it — `tests/test_version.py` fails the build when they disagree — and each
 release is tagged `v<version>` in Git.
 
+## [3.3.28] - 2026-12-01
+
+- A compliance check reads the website in Settings even when that host gates non-browser clients.
+  `pcs_agent/compliance.py` passed `browser_cookie=False` unconditionally, so
+  `check my website … for compliance` answered `This host requires a browser cookie` on a host whose
+  page `Check my website` had just read: the direct route solves that host's cookie challenge, the
+  compliance route never did. `same_origin` in `pcs_agent/tools.py` compares scheme, host and port
+  instead of the exact URL string, and the compliance check now solves the challenge only when the
+  inspected address is the Website URL in Settings. Any other host's challenge stays a blocker,
+  which preserves the rule the compliance route already had. The same comparison replaces the
+  exact-string test in `ToolRunner.website_audit`, `website_links` and `read_web`, so a Settings URL
+  written with a trailing slash or a path no longer loses its host cookie. Covered by
+  `tests.test_compliance.ComplianceTests.test_configured_site_may_solve_its_cookie_challenge`,
+  `test_another_hosts_cookie_challenge_stays_a_blocker` and
+  `tests.test_core.ToolTests.test_website_audit_solves_the_host_cookie_only_for_the_configured_site`.
+- The build constant, this changelog, the README, START-HERE and the integrity manifest report
+  3.3.28.
+
 ## [3.3.27] - 2026-12-01
 
 - A marketing-content request that names your website is answered from the site and your saved

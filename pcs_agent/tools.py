@@ -506,6 +506,22 @@ def public_url(value: str) -> str:
     return value
 
 
+def same_origin(left: str, right: str) -> bool:
+    """True when both URLs name the same scheme, host and port.
+
+    A trailing slash, a path, a query or letter case in the host name still names
+    the configured website, so its host cookie may be solved there.
+    """
+    try:
+        first = urllib.parse.urlsplit(left)
+        second = urllib.parse.urlsplit(right)
+        return bool(first.hostname and second.hostname) and (
+            (first.scheme, first.hostname.casefold(), first.port)
+            == (second.scheme, second.hostname.casefold(), second.port))
+    except ValueError:
+        return False
+
+
 def format_search_results(result: dict) -> str:
     """Render actual retrieved evidence as plain text, without model synthesis."""
     results = result.get("results")
@@ -826,9 +842,7 @@ class ToolRunner:
                 "summary": f"Saved search [{saved_id}] for '{result.get('query', '')}'. No new search was run."}
 
     def read_web(self, url: str) -> dict:
-        configured = urllib.parse.urlsplit(self.config["store_url"])
-        requested = urllib.parse.urlsplit(url)
-        text, final, content_type, truncated = fetch(url, browser_cookie=(configured.scheme, configured.hostname, configured.port) == (requested.scheme, requested.hostname, requested.port))
+        text, final, content_type, truncated = fetch(url, browser_cookie=same_origin(url, self.config["store_url"]))
         if "html" in content_type:
             parser = PageText()
             parser.feed(text)
@@ -962,11 +976,13 @@ class ToolRunner:
 
     def website_audit(self, url):
         from .website import audit
-        return audit(url or self.config["store_url"], browser_cookie=not url or url == self.config["store_url"])
+        return audit(url or self.config["store_url"],
+                     browser_cookie=not url or same_origin(url, self.config["store_url"]))
 
     def website_links(self, url):
         from .website import check_links
-        return check_links(url or self.config["store_url"], browser_cookie=not url or url == self.config["store_url"])
+        return check_links(url or self.config["store_url"],
+                           browser_cookie=not url or same_origin(url, self.config["store_url"]))
 
     def website_report(self):
         from .website import save_report

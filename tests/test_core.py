@@ -361,6 +361,14 @@ class ToolTests(unittest.TestCase):
         self.assertNotIn("secret", "".join(parser.parts))
 
 
+    def test_website_audit_solves_the_host_cookie_only_for_the_configured_site(self):
+        with patch("pcs_agent.website.audit", return_value={"ok": True}) as audit:
+            self.runner.website_audit("https://promptcopystudio.42web.io/shop")
+            self.runner.website_audit("https://other.example.com")
+        self.assertTrue(audit.call_args_list[0].kwargs["browser_cookie"])
+        self.assertFalse(audit.call_args_list[1].kwargs["browser_cookie"])
+
+
 class RuntimeTests(unittest.TestCase):
     def test_open_bare_domain_handoff_without_model_or_app_lookup(self):
         with patch("pcs_agent.runtime.Ollama") as model, patch("pcs_agent.tools.webbrowser.open", return_value=True) as browser, patch("pcs_agent.tools.ToolRunner.open_app") as app:

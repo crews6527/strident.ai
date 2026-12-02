@@ -1,4 +1,4 @@
-STRIDENT.AI 3.3.27 DESKTOP UPDATE
+STRIDENT.AI 3.3.28 DESKTOP UPDATE
 
 Windows: Install-Strident.cmd, then Launch-Strident.cmd.
 Mac: In Terminal, enter the extracted app folder, then run:
@@ -96,6 +96,9 @@ weather endpoint cannot resolve.
 3.3.27: A marketing-content request that names your website reads the page and your saved
 product records before writing, so the answer uses real site facts instead of the model
 guessing; a page that cannot be read writes nothing.
+3.3.28: A compliance check now reads the website in Settings even when that host requires a
+browser cookie, using the same rule as the direct website tools; any other host's challenge
+is still reported instead of worked around.
 
 Releasing: run .\Tag-Strident-Release.ps1 -DryRun first, then .\Tag-Strident-Release.ps1.
 -DryRun reports the commit it would tag without creating or pushing a tag.

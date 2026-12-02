@@ -58,8 +58,16 @@ class ComplianceTests(unittest.TestCase):
             result = execute(command, self.config, '', [], events.append)
         model.assert_not_called()
         self.assertEqual(fetch.call_count, 1)
-        self.assertFalse(fetch.call_args.kwargs['browser_cookie'])
+        self.last_fetch = fetch
         return result, events
+
+    def test_configured_site_may_solve_its_cookie_challenge(self):
+        self.run_request()
+        self.assertTrue(self.last_fetch.call_args.kwargs['browser_cookie'])
+
+    def test_another_hosts_cookie_challenge_stays_a_blocker(self):
+        self.run_request(command='/compliance https://other.example.com')
+        self.assertFalse(self.last_fetch.call_args.kwargs['browser_cookie'])
 
     def test_full_request_bypasses_unavailable_model_and_preserves_all_items(self):
         result, events = self.run_request()

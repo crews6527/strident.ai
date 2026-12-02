@@ -1,4 +1,4 @@
-# Verification: 3.3.27
+# Verification: 3.3.28
 
 Checks run December 1, 2026 (UTC) on Linux with CPython 3.12. Qt loaded offscreen here from a venv
 built from `requirements.txt`, with its system libraries extracted into a local directory, so the
@@ -6,11 +6,23 @@ GUI tests in `tests/test_ui.py` executed and the page sizes below were measured;
 Windows desktop, a real Ollama generation, the Tailscale phone path and the release tag itself were
 not exercised, and each is listed under [Not verified](#not-verified-here). Records for earlier
 builds are in [verification history](history/verification.md) and are not evidence for this
-release; the 3.3.15–3.3.26 checks listed below were re-run unchanged by the full suite on this
+release; the 3.3.15–3.3.27 checks listed below were re-run unchanged by the full suite on this
 tree.
 
 ## What changed in this release
 
+- (3.3.28) A compliance check reads the website in Settings through its host cookie challenge.
+  Measured on 2026-12-01 with `curl -A 'StridentAI/3.1 (desktop task assistant)'`: the configured
+  `https://promptcopystudio.42web.io` answered HTTP 200 with an 852-byte page carrying the
+  `slowAES`/`__test=` challenge, which is the page the 3.3.21 run reported as
+  `This host requires a browser cookie` after `Check my website` had read the same host. The
+  compliance check now solves that challenge only when the inspected address has the same scheme,
+  host and port as the Website URL in Settings; `same_origin` makes that comparison for
+  `website_audit`, `website_links` and `read_web` too. Covered by
+  `tests.test_compliance.ComplianceTests.test_configured_site_may_solve_its_cookie_challenge`,
+  `test_another_hosts_cookie_challenge_stays_a_blocker` and
+  `tests.test_core.ToolTests.test_website_audit_solves_the_host_cookie_only_for_the_configured_site`;
+  the challenge solve itself is exercised against a stub, not against the live host.
 - (3.3.27) A marketing-content request that names the owner's website is grounded in the page and
   the saved product records. `marketing_site_request` returns the named site for `write marketing
   content for my website`, `create a launch post for my site` and `write sales copy for

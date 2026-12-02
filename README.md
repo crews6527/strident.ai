@@ -1,10 +1,10 @@
-# Desktop update (3.3.27)
+# Desktop update (3.3.28)
 
-See [Windows and Mac launch instructions and live acceptance checks](docs/desktop-recovery.md). A marketing-content request that names your website now reads the page and your saved product records before writing, described under [3.3.27 changes](#3327-changes); the 3.3.26 weather wake-word fix is under [3.3.26 changes](#3326-changes). Real model generation on your computer still requires live verification.
+See [Windows and Mac launch instructions and live acceptance checks](docs/desktop-recovery.md). A compliance check now reads the website in Settings through its host cookie challenge, described under [3.3.28 changes](#3328-changes). Real model generation on your computer still requires live verification.
 
 ## Build version
 
-The build identifies itself with `pcs_agent.__version__`. The console title, the task log, `apply_update.py` and Check-Strident (`diagnose_install.py`) read that constant rather than this page. [CHANGELOG.md](CHANGELOG.md) records every release, the current release is tagged `v3.3.27` in Git, and Check-Strident fails when the installed constant and the newest changelog entry disagree.
+The build identifies itself with `pcs_agent.__version__`. The console title, the task log, `apply_update.py` and Check-Strident (`diagnose_install.py`) read that constant rather than this page. [CHANGELOG.md](CHANGELOG.md) records every release, the current release is tagged `v3.3.28` in Git, and Check-Strident fails when the installed constant and the newest changelog entry disagree.
 
 ## Tag a release
 
@@ -21,6 +21,10 @@ It also checks the release signature first: a commit that carries `release_key.j
 
 No argument is needed, even when the branch tip is a later documentation commit: it reads the version from `pcs_agent/__init__.py`, then tags the commit that already carries tag `v3.3.27` or, when the tag is missing here, the newest commit that reports `__version__ = "3.3.27"` and carries a matching `SHA256SUMS.sig`. Before the first release key ships there is nothing to verify, so it falls back to the commit that set the version.
 It refuses to tag a commit whose build version differs, stops once the checkout ships `release_key.json` and no commit for the version has a valid signature (naming the commit it found and why), creates the annotated tag only when it is missing, pushes just `refs/tags/v3.3.27`, and confirms with `git ls-remote` that the remote reports the tag on that commit. Re-running it is safe: an existing tag is accepted only when it points at that commit, and a tag already published there is not pushed again. Pass `-Commit <sha>` (and `-Version` if the build file does not carry it yet) to tag a specific commit instead. It creates no GitHub release page and moves no branch.
+
+## 3.3.28 changes
+
+A compliance check reads the website in Settings even when that host gates non-browser clients. The check used to refuse a host cookie challenge unconditionally, so `check my website … for compliance` answered `This host requires a browser cookie` on a host whose page `Check my website` had just read. `same_origin` in `pcs_agent/tools.py` compares scheme, host and port, and the compliance check solves the challenge only for that configured website; any other host's challenge is still reported as a blocker. The direct website tools use the same rule, so a Settings URL with a trailing slash or a path keeps its host cookie.
 
 ## 3.3.27 changes
 
