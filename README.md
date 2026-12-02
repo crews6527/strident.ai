@@ -1,10 +1,10 @@
-# Desktop update (3.3.29)
+# Desktop update (3.3.30)
 
-See [Windows and Mac launch instructions and live acceptance checks](docs/desktop-recovery.md). A command that begins with the wake word now takes the direct route, described under [3.3.29 changes](#3329-changes). Real model generation on your computer still requires live verification.
+See [Windows and Mac launch instructions and live acceptance checks](docs/desktop-recovery.md). A grounded marketing write is now answered as writing whatever the quoted page says, described under [3.3.30 changes](#3330-changes); the 3.3.29 wake-word routing is under [3.3.29 changes](#3329-changes). Real model generation on your computer still requires live verification.
 
 ## Build version
 
-The build identifies itself with `pcs_agent.__version__`. The console title, the task log, `apply_update.py` and Check-Strident (`diagnose_install.py`) read that constant rather than this page. [CHANGELOG.md](CHANGELOG.md) records every release, the current release is tagged `v3.3.29` in Git, and Check-Strident fails when the installed constant and the newest changelog entry disagree.
+The build identifies itself with `pcs_agent.__version__`. The console title, the task log, `apply_update.py` and Check-Strident (`diagnose_install.py`) read that constant rather than this page. [CHANGELOG.md](CHANGELOG.md) records every release, the current release is tagged `v3.3.30` in Git, and Check-Strident fails when the installed constant and the newest changelog entry disagree.
 
 ## Tag a release
 
@@ -21,6 +21,10 @@ It also checks the release signature first: a commit that carries `release_key.j
 
 No argument is needed, even when the branch tip is a later documentation commit: it reads the version from `pcs_agent/__init__.py`, then tags the commit that already carries tag `v3.3.27` or, when the tag is missing here, the newest commit that reports `__version__ = "3.3.27"` and carries a matching `SHA256SUMS.sig`. Before the first release key ships there is nothing to verify, so it falls back to the commit that set the version.
 It refuses to tag a commit whose build version differs, stops once the checkout ships `release_key.json` and no commit for the version has a valid signature (naming the commit it found and why), creates the annotated tag only when it is missing, pushes just `refs/tags/v3.3.27`, and confirms with `git ls-remote` that the remote reports the tag on that commit. Re-running it is safe: an existing tag is accepted only when it points at that commit, and a tag already published there is not pushed again. Pass `-Commit <sha>` (and `-Version` if the build file does not carry it yet) to tag a specific commit instead. It creates no GitHub release page and moves no branch.
+
+## 3.3.30 changes
+
+A grounded marketing write is answered as writing, whatever the page it quotes contains. The step that composes the marketing prompt used to be classified again from that prompt, and real page text carries verbs like `View & buy`, `Download` and `Save the draft`, so the writing step was treated as an action request: it offered tools, the model answered without calling one, and the run ended `needs attention` with `No action was performed` while the marketing text sat unused in the reply. The writing step now runs with `force_text`, so it uses the writing prompt, offers no tools, and returns the marketing content as complete. Untrusted page text can no longer select tools for that step.
 
 ## 3.3.29 changes
 

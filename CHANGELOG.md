@@ -6,6 +6,23 @@ and Check-Strident (`diagnose_install.py`) all read that constant. The newest en
 must match it — `tests/test_version.py` fails the build when they disagree — and each
 release is tagged `v<version>` in Git.
 
+## [3.3.30] - 2026-12-01
+
+- A grounded marketing write is answered as writing, whatever the page it quotes contains. The
+  marketing route composes one prompt from the page and product facts and passes it back through
+  `_execute`; that prompt starts with `Write …`, but its quoted page text carries side-effect verbs
+  (`View & buy`, `Download`, `Save the draft`, a product title such as `Record and save the draft
+  pack`), so `explicit_action` classified the writing step as an action request. The step then
+  offered tools, the model answered without calling one, and the run ended `needs_attention` with
+  `No action was performed: this model does not advertise tool support` while the marketing text sat
+  unused in the reply. `_execute` accepts `force_text=True` and the marketing route passes it, so the
+  step uses the writing prompt, offers no tools, and a reply returns `complete` with the marketing
+  summary. Untrusted page text can no longer select tools for the follow-up step. Measured on the
+  live `https://promptcopystudio.42web.io` page; covered by
+  `tests.test_repair.ModelRoutingTests.test_marketing_write_stays_text_only_whatever_the_page_says`.
+- The build constant, this changelog, the README, START-HERE and the integrity manifest report
+  3.3.30.
+
 ## [3.3.29] - 2026-12-01
 
 - A command that begins with the wake word takes the direct route. `Strident open Notepad` matched

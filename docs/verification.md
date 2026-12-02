@@ -1,4 +1,4 @@
-# Verification: 3.3.29
+# Verification: 3.3.30
 
 Checks run December 1, 2026 (UTC) on Linux with CPython 3.12. Qt loaded offscreen here from a venv
 built from `requirements.txt`, with its system libraries extracted into a local directory, so the
@@ -6,11 +6,24 @@ GUI tests in `tests/test_ui.py` executed and the page sizes below were measured;
 Windows desktop, a real Ollama generation, the Tailscale phone path and the release tag itself were
 not exercised, and each is listed under [Not verified](#not-verified-here). Records for earlier
 builds are in [verification history](history/verification.md) and are not evidence for this
-release; the 3.3.15–3.3.28 checks listed below were re-run unchanged by the full suite on this
+release; the 3.3.15–3.3.29 checks listed below were re-run unchanged by the full suite on this
 tree.
 
 ## What changed in this release
 
+- (3.3.30) A grounded marketing write is answered as writing, verified against the live page.
+  `ToolRunner.website_audit` on `https://promptcopystudio.42web.io` returned `ok: true`,
+  title `Products | Prompt Copy Studio`, no issues and 4000 characters of page text in 1.75s, and
+  `store_products` returned `ok: true` with 0 local records, so the live page does not fail. The
+  composed prompt the model received was 3480 characters with the page text capped at 2500. On that
+  prompt `explicit_action` returned true (side-effect verbs inside the quoted page text), so the
+  writing step was routed as an action request and the run reported
+  `No action was performed: this model does not advertise tool support` with the text unused.
+  `_execute(..., force_text=True)` now keeps that step text-only and it returns `complete` with
+  `Marketing content written from the collected website and product facts.` Covered by
+  `tests.test_repair.ModelRoutingTests.test_marketing_write_stays_text_only_whatever_the_page_says`.
+  The live model itself was not run: the Ollama client was replaced with a stub that records the
+  request, so generation quality is unverified.
 - (3.3.29) A command that begins with the wake word takes the direct route. `direct_command`
   rewrote only polite prefixes, so `Strident open Notepad` returned no direct match and the run sat
   in `Requesting qwen3.5:2b from Ollama`, as reported from a 3.3.21 console. `WAKE_PREFIX` now

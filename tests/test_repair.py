@@ -382,6 +382,36 @@ class ModelRoutingTests(unittest.TestCase):
                          ["website_audit", "store_products"])
         self.assertEqual(result["metrics"]["route"], "checked marketing content")
 
+    def test_marketing_write_stays_text_only_whatever_the_page_says(self):
+        fake = Mock()
+        fake.inspect.return_value = {"models": [{"name": "qwen3.5:2b", "digest": "digest-1"}]}
+        fake.json.return_value = {"capabilities": ["completion"]}
+        fake.chat.return_value = {"role": "assistant", "content": "Grounded marketing copy."}
+        # Page and product text full of side-effect verbs must not turn the writing step into an
+        # action request, and must not be able to select tools.
+        site = {"ok": True, "summary": "Website source checked: 0 finding(s).",
+                "url": "https://promptcopystudio.42web.io", "checked_utc": "2026-12-01T12:00:00Z",
+                "title": "Products | Prompt Copy Studio", "description": "Shop digital downloads.",
+                "issues": [],
+                "text": "View & buy the kit. Save the draft, record the sale, open checkout, download now."}
+        products = {"ok": True, "summary": "1 local product records.",
+                    "products": [{"id": "g1", "title": "Record and save the draft pack",
+                                  "description": "Sync it, export it, upload it.",
+                                  "checkout_url": "https://example.com/g1"}]}
+        with tempfile.TemporaryDirectory() as folder, \
+                patch("pcs_agent.runtime.Ollama", return_value=fake), \
+                patch("pcs_agent.tools.ToolRunner.website_audit", return_value=site), \
+                patch("pcs_agent.tools.ToolRunner.store_products", return_value=products):
+            result = execute("Write marketing content for my website",
+                             validate({"model": "qwen3.5:2b", "data_dir": folder}), "", [],
+                             lambda event: None)
+        self.assertEqual(fake.chat.call_args.args[1], [])
+        system = fake.chat.call_args.args[0][0]["content"]
+        self.assertIn("You are a writing assistant", system)
+        self.assertEqual(result["status"], "complete")
+        self.assertEqual(result["summary"],
+                         "Marketing content written from the collected website and product facts.")
+
     def test_marketing_request_is_not_written_when_the_site_cannot_be_read(self):
         failed = {"ok": False, "summary": "Website returned HTTP 403. Open the site in your browser to check hosting access."}
         with tempfile.TemporaryDirectory() as folder, \

@@ -1,4 +1,4 @@
-STRIDENT.AI 3.3.29 DESKTOP UPDATE
+STRIDENT.AI 3.3.30 DESKTOP UPDATE
 
 Windows: Install-Strident.cmd, then Launch-Strident.cmd.
 Mac: In Terminal, enter the extracted app folder, then run:
@@ -102,6 +102,9 @@ is still reported instead of worked around.
 3.3.29: A command that starts with "Strident", such as "Strident open Notepad", now runs as a
 direct command instead of waiting for the model; a later mention of the name and commands with
 a second action are unchanged.
+3.3.30: A marketing write grounded in your website is answered as writing even when the page
+text contains words like "buy" or "download"; it no longer ends as "No action was performed"
+with the content unused.
 
 Releasing: run .\Tag-Strident-Release.ps1 -DryRun first, then .\Tag-Strident-Release.ps1.
 -DryRun reports the commit it would tag without creating or pushing a tag.
