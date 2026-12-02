@@ -235,6 +235,9 @@ jobs:
             robocopy $pristine (Join-Path $work $name) /E /NFL /NDL /NJH /NJS | Out-Null
             if ($LASTEXITCODE -ge 8) { throw "robocopy into $name failed: $LASTEXITCODE" }
           }
+          # robocopy returns 1 when it copied files. GitHub's pwsh wrapper exits with
+          # $LASTEXITCODE, so clear it or the successful build step reports failure.
+          $LASTEXITCODE = 0
           Write-Host 'Two copies of a real v3.3.10 installation are ready.'
       - name: Run Apply-Strident-Update.cmd and check the dropped files are pruned
         shell: pwsh
