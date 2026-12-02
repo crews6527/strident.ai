@@ -190,12 +190,13 @@ jobs:
           $package = $env:GITHUB_WORKSPACE
           $pristine = Join-Path $work 'pristine'
 
-          $archive = Join-Path $work 'v3.3.10.tar'
-          & git archive --format=tar -o $archive v3.3.10
+          $archive = Join-Path $work 'v3.3.10.zip'
+          & git archive --format=zip -o $archive v3.3.10
           if ($LASTEXITCODE -ne 0) { throw 'Could not export tag v3.3.10. The checkout must fetch tags (fetch-depth: 0).' }
           New-Item -ItemType Directory -Path $pristine | Out-Null
-          tar -xf $archive -C $pristine
-          if ($LASTEXITCODE -ne 0) { throw 'tar could not extract the v3.3.10 package.' }
+          # Expand-Archive avoids a PATH-dependent tar: Git's GNU tar reads a Windows
+          # drive-letter path as a remote host instead of a local archive.
+          Expand-Archive -LiteralPath $archive -DestinationPath $pristine -Force -ErrorAction Stop
 
           # Dropped files are whatever the shipped 3.3.10 manifest lists and this package does not.
           function Get-ManifestNames([string]$root) {
