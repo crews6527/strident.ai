@@ -167,7 +167,11 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-          fetch-depth: 0  # the v3.3.9 tag is the synthetic older installation
+          # v3.3.10 is the newest existing tag that still ships files this package drops
+          # (11 legacy docs) and predates SETUP.md, verify_manifest.py and
+          # docs/history/verification.md, so the prune and rollback checks are real.
+          # v3.3.25 is newer but already ships the current file set.
+          fetch-depth: 0  # the v3.3.10 tag is the synthetic older installation
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
@@ -176,7 +180,7 @@ jobs:
         run: |
           py -3.12 -V
           if ($LASTEXITCODE -ne 0) { throw 'Apply-Strident-Update.cmd runs py -3.12, so the py launcher must resolve Python 3.12 on this runner.' }
-      - name: Build an older installation from the v3.3.9 tag and a second copy for the rollback test
+      - name: Build an older installation from the v3.3.10 tag and a second copy for the rollback test
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
@@ -186,22 +190,22 @@ jobs:
           $package = $env:GITHUB_WORKSPACE
           $pristine = Join-Path $work 'pristine'
 
-          $archive = Join-Path $work 'v3.3.9.tar'
-          & git archive --format=tar -o $archive v3.3.9
-          if ($LASTEXITCODE -ne 0) { throw 'Could not export tag v3.3.9. The checkout must fetch tags (fetch-depth: 0).' }
+          $archive = Join-Path $work 'v3.3.10.tar'
+          & git archive --format=tar -o $archive v3.3.10
+          if ($LASTEXITCODE -ne 0) { throw 'Could not export tag v3.3.10. The checkout must fetch tags (fetch-depth: 0).' }
           New-Item -ItemType Directory -Path $pristine | Out-Null
           tar -xf $archive -C $pristine
-          if ($LASTEXITCODE -ne 0) { throw 'tar could not extract the v3.3.9 package.' }
+          if ($LASTEXITCODE -ne 0) { throw 'tar could not extract the v3.3.10 package.' }
 
-          # Dropped files are whatever the shipped 3.3.9 manifest lists and this package does not.
+          # Dropped files are whatever the shipped 3.3.10 manifest lists and this package does not.
           function Get-ManifestNames([string]$root) {
             @(Get-Content -LiteralPath (Join-Path $root 'SHA256SUMS.txt') | Where-Object { $_ -match '  ' } | ForEach-Object { ($_ -split '  ', 2)[1] })
           }
           $oldNames = Get-ManifestNames $pristine
           $newNames = Get-ManifestNames $package
           $dropped = @($oldNames | Where-Object { $newNames -notcontains $_ })
-          if ($dropped.Count -eq 0) { throw 'v3.3.9 lists no file this package drops, so there is nothing to prove.' }
-          Write-Host ("v3.3.9 ships {0} files this package drops:" -f $dropped.Count)
+          if ($dropped.Count -eq 0) { throw 'v3.3.10 lists no file this package drops, so there is nothing to prove.' }
+          Write-Host ("v3.3.10 ships {0} files this package drops:" -f $dropped.Count)
           $dropped | ForEach-Object { Write-Host ('  ' + $_) }
           $dropped | ConvertTo-Json | Set-Content -LiteralPath (Join-Path $work 'dropped.json')
 
@@ -222,15 +226,15 @@ jobs:
           python -m venv (Join-Path $pristine '.venv')
           $python = Join-Path $pristine '.venv\Scripts\python.exe'
           & $python -m pip install --disable-pip-version-check --quiet -r (Join-Path $pristine 'requirements.txt')
-          if ($LASTEXITCODE -ne 0) { throw 'pip install for the v3.3.9 installation failed.' }
+          if ($LASTEXITCODE -ne 0) { throw 'pip install for the v3.3.10 installation failed.' }
           & $python -m pip check
-          if ($LASTEXITCODE -ne 0) { throw 'The v3.3.9 installation has inconsistent dependencies.' }
+          if ($LASTEXITCODE -ne 0) { throw 'The v3.3.10 installation has inconsistent dependencies.' }
 
           foreach ($name in 'old', 'bad') {
             robocopy $pristine (Join-Path $work $name) /E /NFL /NDL /NJH /NJS | Out-Null
             if ($LASTEXITCODE -ge 8) { throw "robocopy into $name failed: $LASTEXITCODE" }
           }
-          Write-Host 'Two copies of a real v3.3.9 installation are ready.'
+          Write-Host 'Two copies of a real v3.3.10 installation are ready.'
       - name: Run Apply-Strident-Update.cmd and check the dropped files are pruned
         shell: pwsh
         run: |
@@ -292,7 +296,7 @@ jobs:
           $guard = $LASTEXITCODE
           Pop-Location
           if ($guard -ne 0) { throw 'guard_strident.py --check rejected the updated installation.' }
-          Write-Host "PASS: $($dropped.Count) files v3.3.9 shipped are pruned, personal files intact, backup and restore index complete, guard check passed."
+          Write-Host "PASS: $($dropped.Count) files v3.3.10 shipped are pruned, personal files intact, backup and restore index complete, guard check passed."
       - name: Fail verification and check the update rolls back completely
         shell: pwsh
         run: |
@@ -341,7 +345,7 @@ jobs:
           foreach ($rel in $dropped) {
             $path = Join-Path $bad $rel
             if (-not (Test-Path -LiteralPath $path)) { $fail += "removed file was not restored: $rel" }
-            elseif ((Get-FileHash -LiteralPath $path -Algorithm SHA256).Hash -ne $hashes.$rel) { $fail += "restored file differs from the v3.3.9 original: $rel" }
+            elseif ((Get-FileHash -LiteralPath $path -Algorithm SHA256).Hash -ne $hashes.$rel) { $fail += "restored file differs from the v3.3.10 original: $rel" }
           }
           foreach ($name in $keep.PSObject.Properties.Name) {
             $path = Join-Path $bad $name
@@ -351,12 +355,12 @@ jobs:
           foreach ($rel in @('SETUP.md', 'verify_manifest.py', 'docs/history/verification.md')) {
             if (Test-Path -LiteralPath (Join-Path $bad $rel)) { $fail += "a file this package added survived the rollback: $rel" }
           }
-          if ((Get-FileHash -LiteralPath (Join-Path $bad 'SHA256SUMS.txt') -Algorithm SHA256).Hash.ToLower() -ne $oldManifest) { $fail += 'the v3.3.9 manifest was not restored' }
+          if ((Get-FileHash -LiteralPath (Join-Path $bad 'SHA256SUMS.txt') -Algorithm SHA256).Hash.ToLower() -ne $oldManifest) { $fail += 'the v3.3.10 manifest was not restored' }
           $expectedPin = (Select-String -LiteralPath (Join-Path $bad 'requirements.txt') -Pattern '^pyaes==(.+)$').Matches[0].Groups[1].Value
           $installedPin = (& (Join-Path $bad '.venv\Scripts\python.exe') -c "import importlib.metadata as m; print(m.version('pyaes'))").Trim()
           Write-Host ("pyaes pin: requirements {0}, installed {1}" -f $expectedPin, $installedPin)
           if ($installedPin -ne $expectedPin) { $fail += "dependency rollback left pyaes $installedPin instead of $expectedPin" }
-          if ($fail.Count) { $fail | ForEach-Object { Write-Host $_ }; throw 'The rollback did not restore the v3.3.9 installation.' }
+          if ($fail.Count) { $fail | ForEach-Object { Write-Host $_ }; throw 'The rollback did not restore the v3.3.10 installation.' }
 
           $env:LOCALAPPDATA = Join-Path $work 'localappdata'
           Push-Location $bad
@@ -364,4 +368,4 @@ jobs:
           $guard = $LASTEXITCODE
           Pop-Location
           if ($guard -ne 0) { throw 'guard_strident.py --check rejected the rolled-back installation.' }
-          Write-Host 'PASS: a failed verification restored every v3.3.9 file, removed the ones this package added, and left an installation the guard accepts.'
+          Write-Host 'PASS: a failed verification restored every v3.3.10 file, removed the ones this package added, and left an installation the guard accepts.'
