@@ -104,6 +104,9 @@ WRITING_START = re.compile(
     r"generate|compose|brainstorm|outline|improve|review|critique|reply|respond|suggest|design|plan)\b", re.I)
 POLITE_PREFIX = re.compile(
     r"^(?:strident(?:\.ai)?[, ]+|please\s+|(?:(?:can|could|would|will) you\s+(?:please\s+)?))", re.I)
+# A wake word is addressed to the assistant, not a command: "Strident open Notepad" must
+# take the direct route instead of waiting for the model.
+WAKE_PREFIX = re.compile(r"^(?:hey\s+|ok\s+|okay\s+)?strident(?:\.ai)?\s*[,;:]?\s+", re.I)
 LIVE_LEAD = re.compile(
     r"^(?:what's|whats|what|how|much|is|are|was|were|do|does|did|can|could|will|would|should|"
     r"tell me|show me|give me|get|fetch|check|look up|find|search(?: for)?|read|"
@@ -361,6 +364,7 @@ def local_fact_request(text: str):
 
 def direct_command(text: str):
     """Only full, unambiguous matches bypass the model. Never discard trailing tasks."""
+    text = WAKE_PREFIX.sub("", text.strip(), count=1)
     text = re.sub(r"^(?:please|can you(?: please)?|could you(?: please)?|would you(?: please)?)\s+(?=(?:open|launch|run|start|read|check|list|show|help)\b)",
                   "", text.strip(), flags=re.I)
     if re.match(r"^(?:open|launch|run|start|read|check|list|show|help)\b", text, re.I):

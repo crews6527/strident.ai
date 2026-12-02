@@ -53,6 +53,16 @@ class RoutingTests(unittest.TestCase):
                      "Please open Notepad", "Could you please open Notepad?", "Open Notepad, please"):
             self.assertEqual(direct_command(text), ("open_app", {"app": "Notepad"}))
 
+    def test_wake_word_prefix_keeps_direct_commands_direct(self):
+        for text in ("Strident open Notepad", "Strident, open Notepad", "Strident.AI open Notepad",
+                     "Hey Strident open Notepad", "Strident: open Notepad", "strident help"):
+            with self.subTest(text=text):
+                expected = ("help", {}) if text.casefold().endswith("help") else ("open_app", {"app": "Notepad"})
+                self.assertEqual(direct_command(text), expected)
+        # A later mention, an app actually named Strident, and a second action are unchanged.
+        self.assertEqual(direct_command("Open Strident"), ("open_app", {"app": "Strident"}))
+        self.assertIsNone(direct_command("Strident open Notepad and search the web"))
+
     def test_web_capability_command(self):
         self.assertEqual(direct_command("Can you access the web?"), ("check_web", {}))
         self.assertEqual(direct_command("Can you check my internet connection please?"), ("check_web", {}))

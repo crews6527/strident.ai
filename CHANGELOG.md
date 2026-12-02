@@ -6,6 +6,20 @@ and Check-Strident (`diagnose_install.py`) all read that constant. The newest en
 must match it — `tests/test_version.py` fails the build when they disagree — and each
 release is tagged `v<version>` in Git.
 
+## [3.3.29] - 2026-12-01
+
+- A command that begins with the wake word takes the direct route. `Strident open Notepad` matched
+  neither the polite-prefix rewrite nor the verb at the start of `direct_command`, so it went to the
+  selected model and sat in `Requesting qwen3.5:2b from Ollama` for a task the app answers without
+  inference. `WAKE_PREFIX` in `pcs_agent/tools.py` now removes one leading `Strident`/`Strident.AI`
+  (optionally after `hey`, `ok` or `okay`, with any comma, colon or semicolon) before the
+  direct-command checks, so the request reaches `open_app` and the task log reports that Ollama was
+  not called. A later mention of the name is untouched, `Open Strident` still opens an app by that
+  name, and a command with a second action still goes to the model. Covered by
+  `tests.test_core.RoutingTests.test_wake_word_prefix_keeps_direct_commands_direct`.
+- The build constant, this changelog, the README, START-HERE and the integrity manifest report
+  3.3.29.
+
 ## [3.3.28] - 2026-12-01
 
 - A compliance check reads the website in Settings even when that host gates non-browser clients.

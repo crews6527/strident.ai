@@ -1,4 +1,4 @@
-# Verification: 3.3.28
+# Verification: 3.3.29
 
 Checks run December 1, 2026 (UTC) on Linux with CPython 3.12. Qt loaded offscreen here from a venv
 built from `requirements.txt`, with its system libraries extracted into a local directory, so the
@@ -6,11 +6,19 @@ GUI tests in `tests/test_ui.py` executed and the page sizes below were measured;
 Windows desktop, a real Ollama generation, the Tailscale phone path and the release tag itself were
 not exercised, and each is listed under [Not verified](#not-verified-here). Records for earlier
 builds are in [verification history](history/verification.md) and are not evidence for this
-release; the 3.3.15–3.3.27 checks listed below were re-run unchanged by the full suite on this
+release; the 3.3.15–3.3.28 checks listed below were re-run unchanged by the full suite on this
 tree.
 
 ## What changed in this release
 
+- (3.3.29) A command that begins with the wake word takes the direct route. `direct_command`
+  rewrote only polite prefixes, so `Strident open Notepad` returned no direct match and the run sat
+  in `Requesting qwen3.5:2b from Ollama`, as reported from a 3.3.21 console. `WAKE_PREFIX` now
+  removes one leading `Strident`/`Strident.AI` (optionally after `hey`, `ok` or `okay`, with any
+  comma, colon or semicolon) before the direct-command checks. Covered by
+  `tests.test_core.RoutingTests.test_wake_word_prefix_keeps_direct_commands_direct`, which also
+  holds `Open Strident` as an app name and `Strident open Notepad and search the web` on the model
+  route.
 - (3.3.28) A compliance check reads the website in Settings through its host cookie challenge.
   Measured on 2026-12-01 with `curl -A 'StridentAI/3.1 (desktop task assistant)'`: the configured
   `https://promptcopystudio.42web.io` answered HTTP 200 with an 852-byte page carrying the
