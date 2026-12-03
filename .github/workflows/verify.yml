@@ -325,6 +325,11 @@ jobs:
           (Get-Content -LiteralPath $requirements) -replace '^pyaes==.+$', 'pyaes==1.6.0' | Set-Content -LiteralPath $requirements -Encoding ASCII
           $pinHash = (Get-FileHash -LiteralPath $requirements -Algorithm SHA256).Hash.ToLower()
           $lines = @($lines | ForEach-Object { if ($_ -match '  requirements\.txt$') { $pinHash + '  requirements.txt' } else { $_ } })
+          # The v3.3.10 target has no release key, so this fixture is an unsigned package. Editing
+          # SHA256SUMS.txt invalidated the current package's signature, and the updater would refuse
+          # it before copying anything, which is not the rollback path this step checks.
+          Remove-Item -LiteralPath (Join-Path $broken 'release_key.json'), (Join-Path $broken 'SHA256SUMS.sig') -ErrorAction SilentlyContinue
+          $lines = @($lines | Where-Object { $_ -notmatch '  release_key\.json$' })
           Set-Content -LiteralPath $manifest -Value $lines -Encoding ASCII
 
           $targetFile = Join-Path $work 'target-bad.txt'
