@@ -16,7 +16,6 @@ jobs:
         run: |
           python3 - <<'PY'
           import pathlib
-          import subprocess
           import sys
 
           import apply_update
@@ -34,12 +33,10 @@ jobs:
               sys.exit('SHA256SUMS.txt lists a file that is missing: %s' % error)
           listed.pop('SHA256SUMS.txt')  # the manifest cannot hash itself
           listed.pop('SHA256SUMS.sig', None)  # nor can anything cover its own signature
-          tracked = subprocess.run(
-              ['git', 'ls-files', '-z'], check=True, capture_output=True, text=True
-          ).stdout.split('\0')
-          shipped = {name for name in tracked if name and apply_update.shipped_file(name)}
-          missing = sorted(shipped - set(listed))
-          extra = sorted(set(listed) - shipped)
+          tracked = verify_manifest.tracked_files(pathlib.Path('.'))
+          expected = set(verify_manifest.manifest_names(tracked))
+          missing = sorted(expected - set(listed))
+          extra = sorted(set(listed) - expected)
           if missing or extra:
               print('SHA256SUMS.txt does not match the tracked source tree.')
               for name in missing:

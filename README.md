@@ -1,10 +1,10 @@
-# Desktop update (3.3.37)
+# Desktop update (3.3.41)
 
-See [Windows and Mac launch instructions and live acceptance checks](docs/desktop-recovery.md). `Tag-Strident-Release.ps1` now searches fetched refs when it resolves a release commit, described under [3.3.37 changes](#3337-changes). `Apply-Strident-Update` also checks that the desktop shortcut starts the folder it just updated and offers to retarget it, described under [3.3.36 changes](#3336-changes); the 3.3.35 compliance change is under [3.3.35 changes](#3335-changes), and the 3.3.34 shortcut-alias fix is under [3.3.34 changes](#3334-changes). Real model generation on your computer still requires live verification.
+See [Windows and Mac launch instructions and live acceptance checks](docs/desktop-recovery.md). Every launcher `.cmd`, including the launch and update commands, now says to extract the whole package when started from inside the downloaded ZIP, described under [3.3.41 changes](#3341-changes). The manifest check now names a tracked file it does not cover, described under [3.3.39 changes](#3339-changes). Releases are signed from this build on, described under [3.3.38 changes](#3338-changes). `Tag-Strident-Release.ps1` searches fetched refs when it resolves a release commit, described under [3.3.37 changes](#3337-changes). `Apply-Strident-Update` also checks that the desktop shortcut starts the folder it just updated and offers to retarget it, described under [3.3.36 changes](#3336-changes); the 3.3.35 compliance change is under [3.3.35 changes](#3335-changes), and the 3.3.34 shortcut-alias fix is under [3.3.34 changes](#3334-changes). Real model generation on your computer still requires live verification.
 
 ## Build version
 
-The build identifies itself with `pcs_agent.__version__`. The console title, the task log, `apply_update.py` and Check-Strident (`diagnose_install.py`) read that constant rather than this page. [CHANGELOG.md](CHANGELOG.md) records every release, the current release is tagged `v3.3.32` in Git, and Check-Strident fails when the installed constant and the newest changelog entry disagree.
+The build identifies itself with `pcs_agent.__version__`. The console title, the task log, `apply_update.py` and Check-Strident (`diagnose_install.py`) read that constant rather than this page. [CHANGELOG.md](CHANGELOG.md) records every release, the current release is tagged `v3.3.41` in Git, and Check-Strident fails when the installed constant and the newest changelog entry disagree.
 
 ## Tag a release
 
@@ -19,8 +19,42 @@ Run `-DryRun` first: it resolves the same commit and reports it without creating
 
 It also checks the release signature first: a commit that carries `release_key.json` must carry a matching `SHA256SUMS.sig`, and the tag message records which key verified it, or that the commit is unsigned. Pass `-VerifySignature` to run only that check and exit 0 or 1 without creating or pushing anything; `tests\tag_signature_smoke.ps1` walks a scratch repository through unsigned, missing, stale and matching signatures so the refusal can be seen.
 
-No argument is needed, even when the branch tip is a later documentation commit: it reads the version from `pcs_agent/__init__.py`, then tags the commit that already carries tag `v3.3.30` or, when the tag is missing here, the newest commit that reports `__version__ = "3.3.27"` and carries a matching `SHA256SUMS.sig`. Before the first release key ships there is nothing to verify, so it falls back to the commit that set the version.
-It refuses to tag a commit whose build version differs, stops once the checkout ships `release_key.json` and no commit for the version has a valid signature (naming the commit it found and why), creates the annotated tag only when it is missing, pushes just `refs/tags/v3.3.30`, and confirms with `git ls-remote` that the remote reports the tag on that commit. Re-running it is safe: an existing tag is accepted only when it points at that commit, and a tag already published there is not pushed again. Pass `-Commit <sha>` (and `-Version` if the build file does not carry it yet) to tag a specific commit instead. It creates no GitHub release page and moves no branch.
+No argument is needed, even when the branch tip is a later documentation commit: it reads the version from `pcs_agent/__init__.py`, then tags the commit that already carries tag `v<version>` or, when the tag is missing here, the newest commit that reports `__version__ = "<version>"` and carries a matching `SHA256SUMS.sig`. Before the first release key ships there is nothing to verify, so it falls back to the commit that set the version.
+It refuses to tag a commit whose build version differs, stops once the checkout ships `release_key.json` and no commit for the version has a valid signature (naming the commit it found and why), creates the annotated tag only when it is missing, pushes just `refs/tags/v<version>`, and confirms with `git ls-remote` that the remote reports the tag on that commit. Re-running it is safe: an existing tag is accepted only when it points at that commit, and a tag already published there is not pushed again. Pass `-Commit <sha>` (and `-Version` if the build file does not carry it yet) to tag a specific commit instead. It creates no GitHub release page and moves no branch.
+
+## 3.3.41 changes
+
+`Launch-Strident.cmd` and `Apply-Strident-Update.cmd` now use the same ZIP-preview guard as the
+installer and shortcut commands: started from inside the downloaded ZIP, they say to extract the
+whole package instead of reporting a missing environment or a Python error. A real installation
+whose `.venv` is missing still gets the `Recover-Strident.cmd` message. See
+[docs/verification.md](docs/verification.md).
+
+## 3.3.40 changes
+
+`Create-Desktop-Shortcut.cmd`, `Install-Strident.cmd` and `Recover-Strident.cmd` now check for their
+`.ps1` beside them before starting PowerShell. Windows extracts only the one `.cmd` you double-click
+from inside the downloaded ZIP, so the command used to stop with a raw `-File ... does not exist`
+error; it now says to extract the whole ZIP first and waits for Return. See
+[docs/verification.md](docs/verification.md).
+
+## 3.3.39 changes
+
+`Verify-Manifest.cmd` and the `manifest` CI job now name any tracked file that `SHA256SUMS.txt`
+does not list, instead of skipping files the package does not ship. The three committed `.cpgz`
+launcher archives that check used to miss are removed. See
+[docs/verification.md](docs/verification.md).
+
+## 3.3.38 changes
+
+Releases are signed from this build on. `Sign-Release.ps1 -CreateKey` created the release key on this
+computer and wrote the public half to `release_key.json`; `Verify-Manifest.cmd --write` rebuilt
+`SHA256SUMS.txt` with that key listed, and `Sign-Release.ps1` signed the rebuilt manifest into
+`SHA256SUMS.sig`. `Verify-Manifest.cmd` and the `manifest` CI job refuse a tree whose manifest changed
+after signing, and a tree that ships the key without a signature, naming it as a signature problem
+instead of a stale manifest; `Apply-Strident-Update` refuses such a package before copying any file.
+Every earlier release was accepted unsigned because no key existed. See
+[docs/verification.md](docs/verification.md).
 
 ## 3.3.37 changes
 
@@ -281,7 +315,7 @@ Run `Verify-Idle.cmd` for a thirty-second console CPU sample. It uses temporary 
 
 Run `Verify-Manifest.cmd` after changing any shipped file: in a git checkout it compares `SHA256SUMS.txt` with the tracked tree and lists a file that is missing, extra, altered or still untracked, and `Verify-Manifest.cmd --write` regenerates the manifest in the committed order once the new files are added to git. In an installed copy, which has no git history, the same command compares the folder with the shipped manifest in both directions and names a file that is missing, altered or added; it cannot regenerate the manifest there. `Launch-Strident.cmd` runs `guard_strident.py --integrity` on every start, which hashes the files the manifest lists and refuses an unexpected Python file; the manifest check covers the whole folder and adds the `SHA256SUMS.sig` verification.
 
-[Verification](docs/verification.md) records the checks run for 3.3.25 and their limits; records from earlier builds are kept, clearly dated, in [verification history](docs/history/verification.md). Windows shortcuts, tray behavior, actual model speed and live account operations still require checks on the Windows computer.
+[Verification](docs/verification.md) records the checks run for 3.3.41 and their limits; records from earlier builds are kept, clearly dated, in [verification history](docs/history/verification.md). Windows shortcuts, tray behavior, actual model speed and live account operations still require checks on the Windows computer.
 
 ## Source and licenses
 
@@ -291,7 +325,7 @@ Application source is covered by [LICENSE.md](LICENSE.md). Dependencies have the
 
 ## Update the existing installation
 
-Extract the package separately, run Apply-Strident-Update.cmd and select the existing folder containing main.py and .venv. If Strident is open from that folder the updater lists the processes and offers to close them. After the copy it checks the dependency pins, the file hashes, that `main` and the agent modules import headlessly, and one direct command against temporary data; the full test suite stays with the installer and CI. The updater backs up source, rolls source back on failure, reinstalling the dependency versions the installation had before the update. Files the new package no longer ships are removed and kept in the backup; settings and databases are never touched. Launch the selected folder and confirm the build and source folder in the task log header, for example `Strident.AI 3.3.25 | Source folder: ...`. The desktop shortcut points at the folder whose installer created it; starting a copy from any other folder prints the running and installed builds and folders first. After a successful update the updater checks the shortcut, names both folders when they differ, and offers to point it at the updated folder; a scripted update prints `Create-Desktop-Shortcut.cmd` instead of asking.
+Extract the package separately, run Apply-Strident-Update.cmd and select the existing folder containing main.py and .venv. If Strident is open from that folder the updater lists the processes and offers to close them. After the copy it checks the dependency pins, the file hashes, that `main` and the agent modules import headlessly, and one direct command against temporary data; the full test suite stays with the installer and CI. The updater backs up source, rolls source back on failure, reinstalling the dependency versions the installation had before the update. Files the new package no longer ships are removed and kept in the backup; settings and databases are never touched. Launch the selected folder and confirm the build and source folder in the task log header, for example `Strident.AI <version> | Source folder: ...`. The desktop shortcut points at the folder whose installer created it; starting a copy from any other folder prints the running and installed builds and folders first. After a successful update the updater checks the shortcut, names both folders when they differ, and offers to point it at the updated folder; a scripted update prints `Create-Desktop-Shortcut.cmd` instead of asking.
 
 ## Release signing
 
@@ -308,14 +342,16 @@ Signing a release, on the owner's PC:
 .\Sign-Release.ps1 -Verify
 ```
 
-The first time only, `-CreateKey` creates the private key (`release-key.private.xml`, which git ignores), writes `release_key.json`, and prints the key block below to paste here. It signs nothing: add the key with `git add release_key.json`, rebuild the manifest with `Verify-Manifest.cmd --write`, then run `.\Sign-Release.ps1` and `.\Sign-Release.ps1 -Verify`. A signature made before that rebuild would not match the rebuilt manifest.
+The first time only, `-CreateKey` creates the private key (`release-key.private.xml`, which git ignores), writes `release_key.json`, and prints the key block published below. It signs nothing: add the key with `git add release_key.json`, rebuild the manifest with `Verify-Manifest.cmd --write`, then run `.\Sign-Release.ps1` and `.\Sign-Release.ps1 -Verify`. A signature made before that rebuild would not match the rebuilt manifest.
 
 **Published release key**
 
+```json
+{"algorithm":"rsa-sha256","key_id":"strident-release-1","n":"b67196ddeed2677f96ce7b411424bf0f9e5be16c6d9c2ed1c12041c2257f802a18105fb0a0904e15adaa9f8f6fd3baa876d12bc56a27e5cedd82bb0b214f3f6ff6c6e2431e17d4046427ac12a9585a181e9a095b7faba626fc344037783e5b893f946827ea4eacdba20b483b8ca04e5815f11ace03971f12548abf9048d6e539b11abade509ca1420038d85894f463400c71ebdcbf0407e3a3be02869b2461eb79442929f933fc2b1c2d9c3bb66404ab0714a91c0de16b912693bf775c24ddf774726655b606a1e9c9e7de892b1f842ab82bb8877106fb44f217f1f179ccafbb9d6a551425f232ed0500bd1702b4bcd1c242dde2fb5ff0bd302d81db29c755c4c467bc3215350626e52ec30512d69730a2bf10f73c22b817e77a0333bafef3bdf26eb13b9d4643288367cf9356547ab323dd7361d66ead75459c76570d64a755ef21f6b35ccbd51bda56aecc049063aa7de6d867106688b37aca87e4d8885ce6ebe65c03a651c1e93a96357377f5f023a6e9380054088fc404c15dfd0eddae99","e":65537}
 ```
-none yet. Paste the release_key.json line printed by ".\Sign-Release.ps1 -CreateKey" here.
-Until a key is published, releases are accepted unsigned, as they are today.
-```
+
+That key was created on December 3, 2026 (3072-bit RSA). The private half, `release-key.private.xml`,
+stays on the release PC, is ignored by git and is never committed.
 
 The update checks `SHA256SUMS.sig` with the `release_key.json` installed by the previous release. Once an installation has that key, its own `apply_update.py` - the copy the launch guard hashes - performs the check and the copy, so a patched updater inside a replaced package cannot skip it. An unsigned package, a package signed by another key, and a key under 2048 bits are all refused before any file is copied.
 

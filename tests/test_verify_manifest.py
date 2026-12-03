@@ -5,6 +5,7 @@ import os
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 import verify_manifest
 
@@ -67,6 +68,37 @@ class ManifestToolTests(unittest.TestCase):
         self.assertEqual(len(found), 1)
         self.assertIn('git add', found[0])
         self.assertIn('new.md', found[0])
+
+    def test_problems_names_a_tracked_file_the_package_does_not_ship(self):
+        tracked = self.make('a.md', 'Launch-Strident.cmd.cpgz')
+        entries = [(sha(self.root / 'a.md'), 'a.md')]
+        found = verify_manifest.problems(self.root, tracked, [], entries, required=())
+        self.assertEqual(found, ['tracked but not listed: Launch-Strident.cmd.cpgz '
+                                 '(the package does not ship this path; remove it from git)'])
+
+    def test_repository_only_paths_do_not_need_a_manifest_entry(self):
+        tracked = self.make('a.md', '.gitignore', '.gitattributes',
+                            '.github/workflows/verify.yml', '.devcontainer/devcontainer.json',
+                            'SHA256SUMS.sig')
+        entries = self.write_manifest(self.make('a.md', '.gitignore'))
+        self.assertEqual(verify_manifest.manifest_names(tracked), ['.gitignore', 'a.md'])
+        self.assertEqual(verify_manifest.problems(self.root, tracked, [], entries, required=()), [])
+
+    def test_write_leaves_a_tracked_path_the_package_cannot_ship_out(self):
+        entries = self.installed_folder()
+        committed = [name for _, name in entries]
+        tracked = committed + ['notes.cpgz']
+        self.use_root()
+        with mock.patch.object(verify_manifest, 'is_checkout', return_value=True), \
+                mock.patch.object(verify_manifest, 'tracked_files', return_value=tracked), \
+                mock.patch.object(verify_manifest, 'untracked_files', return_value=[]), \
+                mock.patch.object(verify_manifest, 'committed_order', return_value=committed):
+            with redirect_stdout(io.StringIO()) as stream:
+                self.assertEqual(verify_manifest.main(['--write']), 1)
+        output = stream.getvalue()
+        self.assertIn('tracked but not listed: notes.cpgz', output)
+        self.assertIn('remove it from git', output)
+        self.assertNotIn('notes.cpgz', (self.root / 'SHA256SUMS.txt').read_text(encoding='utf-8'))
 
     def test_regenerated_manifest_verifies(self):
         tracked = self.make('a.md', 'z.md')

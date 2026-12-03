@@ -97,7 +97,17 @@ try {
             e         = [Convert]::ToInt64((& $hex $parameters.Exponent), 16)
         }
         $publicJson = ($publicKey | ConvertTo-Json -Compress)
-        Set-Content -LiteralPath $publicPath -Value $publicJson -Encoding ASCII
+        # release_key.json is a shipped file, so its bytes are in SHA256SUMS.txt. Set-Content added a
+        # trailing CRLF on every run (and Windows Git then stores it with LF), which changed the file
+        # after the manifest was built and left a signed tree whose own checksum no longer matched.
+        # Write the exact bytes, and only when the key on disk is not already this one.
+        $existingJson = if (Test-Path -LiteralPath $publicPath) { Get-Content -LiteralPath $publicPath -Raw } else { $null }
+        if ($CreateKey -or $null -eq $existingJson) {
+            [IO.File]::WriteAllText($publicPath, $publicJson, (New-Object System.Text.ASCIIEncoding))
+        } elseif ($existingJson.Trim() -ne $publicJson) {
+            [IO.File]::WriteAllText($publicPath, $publicJson, (New-Object System.Text.ASCIIEncoding))
+            throw "$publicPath did not match this key, so it was rewritten. Rebuild SHA256SUMS.txt with .\Verify-Manifest.cmd --write, then run this again."
+        }
 
         if ($CreateKey) {
             # Signing here would produce a signature that can never verify: adding

@@ -6,7 +6,12 @@
 
 A git checkout is verified against the file list git tracks: a tracked file that is not
 listed, a listed file git does not track, a missing or altered file, and a shipped file that
-is not tracked yet are all errors. An installed copy has no git history, so the same command
+is not tracked yet are all errors. A tracked file the package cannot ship (a stray archive at
+the root, say) is named rather than skipped; only the manifest, its signature and the
+repository's own hidden paths (.github, .devcontainer, .gitattributes) are expected outside
+the manifest, so a file someone commits cannot sit quietly beside the package.
+
+An installed copy has no git history, so the same command
 compares the files in the folder with the shipped SHA256SUMS.txt in both directions: every
 listed file must be present and unchanged, and every shipped file present must be listed.
 That mode is detected rather than required, so Verify-Manifest.cmd works unchanged in a
@@ -69,6 +74,22 @@ def shipped(names):
     return sorted(n for n in names if n and apply_update.shipped_file(n))
 
 
+def repository_only(name):
+    """Tracked path that belongs to the repository, never to an installed copy.
+
+    CI configuration, editor settings and the root .gitattributes are tracked so the project
+    works, not so the package ships them. .gitignore is the deliberate exception and is listed.
+    """
+    parts = Path(name).parts
+    return bool(parts) and parts[0].startswith('.') and not apply_update.source_path_allowed(name)
+
+
+def manifest_names(tracked):
+    """Tracked paths SHA256SUMS.txt is expected to list, in the order given."""
+    return [name for name in tracked
+            if name not in apply_update.UNHASHED and not repository_only(name)]
+
+
 def regenerate(root, tracked, committed):
     """Build manifest lines for `tracked`, keeping the committed order.
 
@@ -93,8 +114,12 @@ def problems(root, tracked, untracked, entries, required=REQUIRED):
     root = Path(root)
     listed = {name for _, name in entries}
     found = []
-    for name in sorted(set(tracked) - listed):
-        found.append('tracked but not listed: ' + name)
+    for name in sorted(set(manifest_names(tracked)) - listed):
+        if apply_update.shipped_file(name):
+            found.append('tracked but not listed: ' + name)
+        else:
+            found.append('tracked but not listed: ' + name
+                         + ' (the package does not ship this path; remove it from git)')
     for name in sorted(listed - set(tracked)):
         found.append('listed but not tracked: ' + name)
     for expected, name in entries:
@@ -176,7 +201,12 @@ def is_checkout(root):
 
 
 def tracked_files(root):
-    return shipped(_git(root, 'ls-files', '-z').split('\0'))
+    """Every path git tracks, including ones this package does not ship.
+
+    Filtering with `shipped()` here would hide such a file from `problems`; the difference
+    between this list and the manifest is what gets reported.
+    """
+    return sorted(n for n in _git(root, 'ls-files', '-z').split('\0') if n)
 
 
 def untracked_files(root):
@@ -277,7 +307,7 @@ def main(argv=None):
                 print('  ' + name)
             return 1
         try:
-            lines, added, removed = regenerate(root, tracked, committed)
+            lines, added, removed = regenerate(root, shipped(tracked), committed)
         except (OSError, ValueError) as exc:
             print('FAILED: ' + str(exc))
             return 1

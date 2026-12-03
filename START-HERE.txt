@@ -1,4 +1,4 @@
-STRIDENT.AI 3.3.37 DESKTOP UPDATE
+STRIDENT.AI 3.3.41 DESKTOP UPDATE
 
 Windows: Install-Strident.cmd, then Launch-Strident.cmd.
 Mac: In Terminal, enter the extracted app folder, then run:
@@ -30,6 +30,14 @@ retarget it, or create one, when it still names an older copy; a scripted update
 Create-Desktop-Shortcut.cmd command instead of asking.
 3.3.37: Tag-Strident-Release.ps1 searches fetched refs when it resolves a release commit, so the
 fetch it reports can find a commit that is only on origin in an installed copy.
+3.3.38: Releases are signed from this build on; Verify-Manifest.cmd and CI refuse a tree whose
+manifest changed after signing, and one that ships release_key.json without a signature.
+3.3.39: The integrity check names a tracked file that SHA256SUMS.txt does not list instead of
+skipping it; the three committed .cpgz launcher archives are removed.
+3.3.40: A launcher .cmd opened from inside the downloaded ZIP, where Windows extracted only
+that file, says to extract the whole ZIP instead of failing in PowerShell.
+3.3.41: Launch-Strident.cmd and Apply-Strident-Update.cmd opened from inside the downloaded ZIP
+say to extract the whole ZIP instead of reporting a missing environment or a Python error.
 
 3.3.6: text requests are answered without being forced through tools; the model
 wait, context and reply budgets are larger; streamed text is journaled in batches;

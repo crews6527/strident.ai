@@ -163,6 +163,35 @@ try {
         $rsa.Dispose()
     }
 
+    # Sign-Release.ps1 used Set-Content for release_key.json, which appends a trailing CRLF on every
+    # run. The manifest hashes that file, so signing a good tree changed a shipped byte and left a
+    # signature over a manifest the tree no longer matched; on a Linux checkout the CRLF is stored
+    # as LF, so the committed digest failed too. Signing and verifying must leave the key alone.
+    $signRoot = $root + '-sign'
+    New-Item -ItemType Directory -Force -Path (Join-Path $signRoot 'pcs_agent') | Out-Null
+    Copy-Item -LiteralPath (Join-Path $repo 'Sign-Release.ps1') -Destination (Join-Path $signRoot 'Sign-Release.ps1')
+    Copy-Item -LiteralPath (Join-Path $root 'pcs_agent\__init__.py') -Destination (Join-Path $signRoot 'pcs_agent\__init__.py')
+    Write-Manifest -Path $signRoot
+    $signScript = Join-Path $signRoot 'Sign-Release.ps1'
+    & $hostExe -NoProfile -ExecutionPolicy Bypass -File $signScript -CreateKey | Out-Null
+    if ($LASTEXITCODE -ne 0) { throw 'Sign-Release.ps1 -CreateKey failed in the smoke repository.' }
+    Write-Manifest -Path $signRoot
+    & $hostExe -NoProfile -ExecutionPolicy Bypass -File $signScript | Out-Null
+    $keyPath = Join-Path $signRoot 'release_key.json'
+    $keyBefore = (Get-FileHash -LiteralPath $keyPath -Algorithm SHA256).Hash
+    $keyHasCr = [IO.File]::ReadAllBytes($keyPath) -contains 13
+    & $hostExe -NoProfile -ExecutionPolicy Bypass -File $signScript -Verify | Out-Null
+    $verifyCode = $LASTEXITCODE
+    & $hostExe -NoProfile -ExecutionPolicy Bypass -File $signScript | Out-Null
+    $signCode = $LASTEXITCODE
+    $keyAfter = (Get-FileHash -LiteralPath $keyPath -Algorithm SHA256).Hash
+    if ($verifyCode -eq 0 -and $signCode -eq 0 -and $keyBefore -eq $keyAfter -and -not $keyHasCr) {
+        Write-Host 'PASS: signing and verifying leave release_key.json byte-identical' -ForegroundColor Green
+    } else {
+        $script:failures++
+        Write-Host ("FAIL: signing changed release_key.json (verify exit {0}, sign exit {1}, before {2}, after {3}, CR in key: {4})" -f $verifyCode, $signCode, $keyBefore, $keyAfter, $keyHasCr) -ForegroundColor Red
+    }
+
     # The other stop: the version's own commit is unsigned and a later commit added the key, so
     # the checkout ships a key while no commit for that version carries a signature.
     New-Item -ItemType Directory -Force -Path $stopRoot | Out-Null

@@ -6,6 +6,65 @@ and Check-Strident (`diagnose_install.py`) all read that constant. The newest en
 must match it — `tests/test_version.py` fails the build when they disagree — and each
 release is tagged `v<version>` in Git.
 
+## [3.3.41] - 2026-12-03
+
+- The ZIP-preview guard covers every Windows launcher. `Launch-Strident.cmd` reported a missing
+  environment and told the user to run `Recover-Strident.cmd` when it was started from inside the
+  downloaded ZIP, where Windows extracts only that one file; `Apply-Strident-Update.cmd` handed the
+  missing `apply_update.py` to `py`, which printed a Python error. Both now check for
+  `guard_strident.py` / `apply_update.py` beside themselves first, say that the whole ZIP must be
+  extracted, and exit 1 without starting Python. `Launch-Strident.cmd` keeps its
+  `Recover-Strident.cmd` message for a real installation whose `.venv` is missing.
+  `tests.test_launcher_wrappers` covers all five wrappers and fails one that starts its companion
+  before the guard.
+- The build constant, this changelog, the README, START-HERE and the integrity manifest report
+  3.3.41.
+
+## [3.3.40] - 2026-12-03
+
+- A launcher `.cmd` started from inside the downloaded ZIP now says to extract the package
+  instead of failing in PowerShell. Double-clicking `Create-Desktop-Shortcut.cmd` in the Explorer
+  ZIP preview made Windows extract only that one file to `%TEMP%`, so its sibling
+  `Create-Desktop-Shortcut.ps1` was absent and PowerShell printed `The argument ... to the -File
+  parameter does not exist`, after which the command paused with nothing useful. The same applied
+  to `Install-Strident.cmd` and `Recover-Strident.cmd`. Each now checks for its `.ps1` beside itself
+  before starting PowerShell and prints that the whole ZIP must be extracted, then exits 1.
+  `tests.test_launcher_wrappers` runs every wrapper alone in an empty folder and asserts that
+  message and exit code, and that the guard precedes the PowerShell call.
+- The build constant, this changelog, the README, START-HERE and the integrity manifest report
+  3.3.40.
+
+## [3.3.39] - 2026-12-03
+
+- The integrity check names a tracked file that `SHA256SUMS.txt` does not list instead of
+  skipping it. `verify_manifest.tracked_files` returned only the paths
+  `apply_update.shipped_file` accepted, so the three `.cpgz` launcher archives committed at the
+  repository root were tracked, shipped in the checkout, and absent from the manifest without a
+  word from `Verify-Manifest.cmd` or CI. Those archives are removed, and
+  `verify_manifest.problems` now compares the manifest with every tracked path except the
+  manifest, its signature and the repository's own hidden paths (`.github/`, `.devcontainer/`,
+  `.gitattributes`). A tracked path the package cannot ship is reported as `tracked but not
+  listed: <path> (the package does not ship this path; remove it from git)`, and `--write` still
+  will not list it, so the fix is to untrack it. The `manifest` CI step uses the same
+  `tracked_files`/`manifest_names` helpers, so it cannot drift from the local check.
+  `tests.test_verify_manifest` covers the tracked archive, the repository-only paths, and
+  `--write` leaving the stray path out while reporting it.
+- The build constant, this changelog, the README, START-HERE and the integrity manifest report
+  3.3.39.
+
+## [3.3.38] - 2026-12-03
+
+- Release signing is live. `Sign-Release.ps1 -CreateKey` created the 3072-bit release key on this
+  computer; the public half ships as `release_key.json` and the manifest's detached signature as
+  `SHA256SUMS.sig`. Because a key now ships, `apply_update.check_signature` and
+  `verify_manifest.signature_problems` refuse a download whose `SHA256SUMS.txt` changed after it was
+  signed, and a download with no signature at all, before any file is copied; `Verify-Manifest.cmd`
+  and both `manifest` CI steps print that as a signature problem instead of a stale manifest. Until
+  this release no key existed, so every package was accepted unsigned and that check never ran on a
+  shipped package.
+- The build constant, this changelog, the README, START-HERE and the integrity manifest report
+  3.3.38, and `v3.3.38` is the first signed release tag.
+
 ## [3.3.37] - 2026-12-02
 
 - `Tag-Strident-Release.ps1` with no `-Commit` now searches fetched refs as well as HEAD when it

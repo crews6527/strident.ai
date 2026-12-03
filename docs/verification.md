@@ -1,16 +1,73 @@
-# Verification: 3.3.37
+# Verification: 3.3.41
 
-Checks run December 2, 2026 on Windows 11 with CPython 3.12.10 in the package virtual
+Checks run December 3, 2026 on Windows 11 with CPython 3.12.10 in the package virtual
 environment, and earlier on Linux with CPython 3.12. On Linux, Qt loaded offscreen from a venv
 built from `requirements.txt`, with its system libraries extracted into a local directory, so the
 GUI tests in `tests/test_ui.py` executed and the page sizes below were measured; the packaged
 Windows desktop, a real Ollama generation, the Tailscale phone path and the release tag itself were
 not exercised, and each is listed under [Not verified](#not-verified-here). Records for earlier
 builds are in [verification history](history/verification.md) and are not evidence for this
-release; the 3.3.15–3.3.36 checks listed below were re-run unchanged by the full suite on this
+release; the 3.3.15–3.3.37 checks listed below were re-run unchanged by the full suite on this
 tree.
 
 ## What changed in this release
+
+- (3.3.41) The ZIP-preview guard covers the launch and update commands. Started from inside the
+  downloaded ZIP, `Launch-Strident.cmd` reported `The dedicated Python environment is missing. Run
+  Recover-Strident.cmd.` and `Apply-Strident-Update.cmd` let `py` print a missing-file error,
+  although the companion command it named is not in the extracted temp folder either. Both now
+  check for `guard_strident.py` / `apply_update.py` beside themselves first, print that the whole
+  ZIP must be extracted, and exit 1 without starting Python; a real installation whose `.venv` is
+  missing keeps the `Recover-Strident.cmd` message. Measured on this tree: each of the five
+  wrappers copied alone into an empty folder printed `... is missing next to this file` and
+  `Extract the whole ZIP ...` and exited 1. `tests.test_launcher_wrappers` repeats that in
+  `cmd.exe` and fails a wrapper that starts its companion before the guard.
+
+- (3.3.40) A launcher started from inside the downloaded ZIP says to extract it. Double-clicking
+  `Create-Desktop-Shortcut.cmd` in the Explorer ZIP preview made Windows extract only that file to
+  `%TEMP%\<id>_strident.ai-strident.ai.zip.<n>\strident.ai-strident.ai\` and run it there, so
+  `Create-Desktop-Shortcut.ps1` was absent and PowerShell printed `The argument '...\Create-Desktop-Shortcut.ps1'
+  to the -File parameter does not exist`. `Create-Desktop-Shortcut.cmd`, `Install-Strident.cmd` and
+  `Recover-Strident.cmd` now test for their `.ps1` beside themselves first, print that the whole ZIP
+  must be extracted, and exit 1 without starting PowerShell. Measured on this tree: each wrapper
+  copied alone into an empty folder printed `... .ps1 is missing next to this file` and `Extract the
+  whole ZIP to a folder ...` and exited 1; `tests.test_launcher_wrappers` repeats that in `cmd.exe`
+  and fails a wrapper that calls `powershell.exe` before the guard.
+
+- (3.3.39) The integrity check names a tracked file the manifest does not list. `verify_manifest.tracked_files`
+  now returns every path git tracks, and `problems` compares those with `SHA256SUMS.txt` instead
+  of filtering through `apply_update.shipped_file`, which had hidden the three `.cpgz` launcher
+  archives committed at the root: tracked, present in the checkout, and absent from the manifest
+  with no complaint. Those archives are removed. A tracked path the package cannot ship is now
+  reported as `tracked but not listed: <path> (the package does not ship this path; remove it from
+  git)`; `.github/`, `.devcontainer/`, `.gitattributes`, the manifest and its signature stay
+  outside the comparison, and `--write` does not list the path, so the fix is to untrack it. CI's
+  `manifest` step calls the same `tracked_files`/`manifest_names` helpers instead of filtering on
+  its own. Measured on this tree: `Verify-Manifest.cmd` exits 0 and reports `SHA256SUMS.txt covers
+  all 150 tracked source files` with 153 tracked paths, three of them repository-only.
+  `tests.test_verify_manifest` adds `test_problems_names_a_tracked_file_the_package_does_not_ship`,
+  `test_repository_only_paths_do_not_need_a_manifest_entry` and
+  `test_write_leaves_a_tracked_path_the_package_cannot_ship_out`.
+
+- (3.3.38) Release signing is live. `Sign-Release.ps1 -CreateKey` created a 3072-bit RSA key on this
+  computer and wrote the public half to `release_key.json`; `Verify-Manifest.cmd --write` rebuilt
+  `SHA256SUMS.txt` with the key listed, and `Sign-Release.ps1` signed that rebuilt manifest into
+  `SHA256SUMS.sig` (`Sign-Release.ps1 -Verify` then reports `OK: SHA256SUMS.sig matches
+  SHA256SUMS.txt for key strident-release-1.`). Because a key now ships,
+  `verify_manifest.signature_problems` and `apply_update.check_signature` refuse a tree or download
+  whose manifest changed after signing, and one that arrives without a signature at all, naming it
+  as a signature problem rather than a stale manifest. Both `manifest` CI steps print the same
+  block through `verify_manifest.report_signature_problems`, so a commit that lands the key
+  unsigned, or edits a shipped file after signing, fails CI instead of reaching a customer.
+  Measured on this tree: with `SHA256SUMS.sig` moved aside, `Verify-Manifest.cmd` exits 1 naming the
+  missing signature, and with one byte appended to a shipped file it exits 1 naming a signature
+  that no longer verifies; the signature is restored and both checks pass again. `Sign-Release.ps1`
+  wrote `release_key.json` with `Set-Content` on every run, which appended a CRLF to a shipped file
+  (Windows Git stores it as LF, so the committed digest failed on a Linux checkout); it now writes
+  that file with `[IO.File]::WriteAllText`, only when it is missing or names another key, and
+  `tests/tag_signature_smoke.ps1` signs and verifies in a scratch repository and asserts the key is
+  byte-identical afterwards. The private key (`release-key.private.xml`, ignored by git) stays on
+  this computer and was never committed.
 
 - (3.3.37) `Tag-Strident-Release.ps1` with no `-Commit` searches fetched refs when resolving the
   release commit. The fetch retry already ran `git fetch origin`, but `Find-ReleaseCommit` used
@@ -26,6 +83,17 @@ tree.
   3.3.30 commit, and runs the real script there with no `-Commit` and no `-DryRun`. The script's own
   `git fetch origin` must reveal the release commit; the test asserts the fetch message, the
   resolved commit, and that `v3.3.31` was pushed to the remote at that commit.
+- (3.3.37) `README.md` names the tag the current release carries. Its Build version paragraph
+  said `the current release is tagged v3.3.32` while the build reported 3.3.37, and the
+  `Tag-Strident-Release.ps1` description resolved `v3.3.30` and quoted `__version__ = "3.3.27"`,
+  so the page described a release two builds behind the code. The tag claim now reads `v3.3.37`,
+  the resolution examples are generic (`v<version>`, `__version__ = "<version>"`,
+  `refs/tags/v<version>`), the verification pointer names 3.3.37, and the updater's task-log
+  example no longer pins an old build. `tests.test_version` gains
+  `test_readme_names_the_tag_the_current_release_carries` and
+  `test_readme_release_text_names_only_the_current_version`; the second fails when the tag
+  paragraph, a version in the `Tag a release` section, or the verification pointer names another
+  build, so the documented tag cannot drift from `pcs_agent.__version__` again.
 - (3.3.36) `Apply-Strident-Update` checks the desktop shortcut starts the folder it just updated.
   `ensure_desktop_shortcut` in `apply_update.py` reads `Strident.AI.lnk` from Windows'
   `DesktopDirectory` (including a OneDrive-redirected desktop) through PowerShell, takes the
@@ -443,7 +511,7 @@ tree.
 | --- | --- |
 | Named-site routing: `RoutingTests.test_named_sites_open_their_real_url`, `RoutingTests.test_unknown_names_still_need_registration`, `ToolTests.test_open_app_named_site_uses_default_browser`, `ToolTests.test_registered_app_wins_over_site_name` | 4 passed |
 | `tests.test_core` (routing, tools, runtime, inventory, including the local facts that route to the clock, calculator and converter with no search or model, the calculator's refusal of names, calls, huge powers, division by zero and huge results, unit conversion of length, mass and temperature with its same-kind, unknown-unit and absolute-zero refusals, the system-clock summaries, the weather questions that route to the weather endpoint with the place they name, the live-data questions that stay with `search_web` or `read_web`, the weather tool's resolved place, its different-place warning and its unresolved-place refusal, the writing, conversation and `open weather` cases that stay text-only, and a marked evidence reply for a two-step direct command) | 50 passed |
-| `tests.test_version` (version format, newest CHANGELOG entry, uniqueness/order, README heading, START-HERE banner) | 5 passed |
+| `tests.test_version` (version format, newest CHANGELOG entry, uniqueness/order, README heading, START-HERE banner, the tag README names for the current release, and no other tag, `__version__` quote or verification record pinned in `README.md`) | 7 passed |
 | `tests.test_store` (PDF evidence and page mismatch, export escaping and fresh folders, symlinked export folder refused, native Instagram queue and holds with no script run, cross-post paths refused, JSON import dedupe and rollback, parallel writes, checkout 404 and unreachable link fail the audit and block export, browser challenge recorded without claiming a sale, probe records status/final URL/content type against a local server, spawned audit and history survive restart, the exported listing carries the website tags and `links.json` while the record stays plain, recording a published post writes `state.json` and drains the queue, unknown posts and private or non-URL links are refused without a write, a replacement URL keeps other records and names the URL it replaced, and the command and tool both route, and preparing refuses a wide card and a 31-hashtag caption while a 1080x1350 card passes with its measured dimensions, releasing a hold writes `released_at` and `release_note` and turns the post READY (repeating it is idempotent), unknown posts, posts not on hold and published posts are refused without a write, and the release command, tool and Store button route, a probe that cannot even run (a blocked or unresolvable address) is recorded as an issue with its reason rather than aborting the audit, and the spawned audit runs the real probe outside the test process) | 30 passed |
 | `tests.test_verify_manifest` (committed order, insertion, removal, checksum/missing/extra, untracked-file reporting, parse rejection, installed mode accepting a matching folder, naming altered/missing/unlisted files, ignoring history, caches and working data, `main` passing and failing without git, `--write` refused with no checkout) | 12 passed |
 | `tests.test_install_update` (in-place update preserving settings and database, removal of files the new manifest drops, rollback restoring files and dependency versions, model diagnostic, post-copy checks are integrity/imports/one direct command with no suite or model diagnostic, a running app closed only after agreement, scripted runs never prompting, and the launch guard's child detected as the running app) | 21 passed, with `psutil` installed |
