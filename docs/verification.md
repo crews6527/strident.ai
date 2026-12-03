@@ -1,4 +1,4 @@
-# Verification: 3.3.43
+# Verification: 3.3.44
 
 Checks run December 3, 2026 on Windows 11 with CPython 3.12.10 in the package virtual
 environment, and earlier on Linux with CPython 3.12. On Linux, Qt loaded offscreen from a venv
@@ -11,6 +11,27 @@ release; the 3.3.15–3.3.37 checks listed below were re-run unchanged by the fu
 tree.
 
 ## What changed in this release
+
+- (3.3.44) A request to optimize this computer is answered from measurements, not the model.
+  `direct_command` recognises `help optimize this device so you are able to function better`,
+  `optimize my PC`, `make this computer faster`, `help this device run better` and `Make Strident run
+  faster`, and routes them to the new `device_advice` tool. It reports the operating system, physical
+  and logical core count, peak MHz, total and available memory, free disk in the settings folder,
+  the selected model and the settings that govern a run, then names only the settings that do not
+  fit those measurements: threads below the logical core count, `keep_alive` of `0` or `30s`, a
+  context below 2,048 tokens, more than 512 output tokens on four or fewer logical cores, a task
+  ceiling not longer than the first-response wait, and under 4 GB of available memory. It makes no
+  network request and constructs no model client. Measured on this computer through `execute` with
+  `pcs_agent.runtime.Ollama` patched to raise: status `complete`, route `direct`, tool
+  `device_advice`, and a reply naming `Windows 11`, `4 cores, up to 1700 MHz`, the 15.2 GB of total
+  memory, the free disk and the settings in effect. The same sentence took 80.2 s through
+  `qwen3:0.6b` and failed at 240 s with `qwen3.5:2b`; this route answers in under a second. A
+  request that only mentions a device keeps the writing route, so `optimize my website copy` and
+  `Write a blog post about optimizing this computer` are unchanged. Held by
+  `tests.test_core.RoutingTests.test_device_optimization_requests_take_the_measured_route`,
+  `tests.test_core.RuntimeTests.test_device_advice_never_calls_ollama` and
+  `test_device_advice_names_settings_that_do_not_fit_this_computer`. Tokens per second and
+  first-token time are not measured by this route, and the reply says so.
 
 - (3.3.43) The PDF reader moves from pypdf 6.21.1 to 6.21.4, clearing the ten open high-severity
   advisories: GHSA-6c7f-9265-g8fw, GHSA-jr96-gvgh-j3r4 and GHSA-gmh7-3g9r-mjh5 need 6.21.2;

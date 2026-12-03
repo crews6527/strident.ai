@@ -1,4 +1,4 @@
-STRIDENT.AI 3.3.43 DESKTOP UPDATE
+STRIDENT.AI 3.3.44 DESKTOP UPDATE
 
 Windows: Install-Strident.cmd, then Launch-Strident.cmd.
 Mac: In Terminal, enter the extracted app folder, then run:
@@ -43,6 +43,9 @@ Strident folder and to extract the whole ZIP, whether it came from the ZIP previ
 copied out on its own.
 3.3.43: pypdf is pinned to 6.21.4, clearing the ten open high-severity advisories for
 malformed PDFs in the Store page page-count audit.
+3.3.44: A request to optimize this device is answered from measured CPU, memory, disk and
+settings, naming the settings worth changing; it reads no network and calls no model, so a
+slow CPU cannot turn it into a multi-minute wait.
 
 3.3.6: text requests are answered without being forced through tools; the model
 wait, context and reply budgets are larger; streamed text is journaled in batches;

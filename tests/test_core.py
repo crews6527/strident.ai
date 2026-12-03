@@ -72,6 +72,21 @@ class RoutingTests(unittest.TestCase):
         self.assertEqual(direct_command("Can you access the web?"), ("check_web", {}))
         self.assertEqual(direct_command("Can you check my internet connection please?"), ("check_web", {}))
 
+    def test_device_optimization_requests_take_the_measured_route(self):
+        """A request to speed up the computer has no answer in the model: it cannot see the hardware."""
+        for text in ("help optimize this device so you are able to function better.",
+                     "Strident help optimize this device so you are able to function better.",
+                     "Optimize this device", "Please optimize my PC.", "Speed up this machine",
+                     "make this computer faster", "help this device run better",
+                     "Make Strident run faster"):
+            with self.subTest(text=text):
+                self.assertEqual(direct_command(text), ("device_advice", {}))
+        # The same words in a writing request keep the model route, and the device noun is required.
+        for text in ("optimize my website copy", "Write a blog post about optimizing this computer",
+                     "Improve this image caption", "Optimize my store listing", "optimize this"):
+            with self.subTest(text=text):
+                self.assertIsNone(direct_command(text))
+
     def test_multi_task_not_truncated(self):
         self.assertIsNone(direct_command("Open Notepad and search the web"))
         self.assertIsNone(direct_command("Please open Notepad and search the web"))
@@ -515,6 +530,30 @@ class RuntimeTests(unittest.TestCase):
             result = execute("Help", validate({}), "", [], lambda x: None)
         client.assert_not_called()
         self.assertEqual(result["status"], "complete")
+
+    def test_device_advice_never_calls_ollama(self):
+        """The measured route answers from this computer even when no model exists."""
+        with patch("pcs_agent.runtime.Ollama", side_effect=AssertionError("model must not run")):
+            result = execute("help optimize this device so you are able to function better.",
+                             validate({"model": "qwen3:0.6b"}), "", [], lambda event: None)
+        self.assertEqual(result["status"], "complete")
+        self.assertEqual(result["metrics"]["route"], "direct")
+        self.assertEqual(result["evidence"][0]["tool"], "device_advice")
+        self.assertIn("CPU:", result["reply"])
+        self.assertIn("Memory:", result["reply"])
+        self.assertIn("No model was called", result["reply"])
+
+    def test_device_advice_names_settings_that_do_not_fit_this_computer(self):
+        config = validate({"model": "qwen3:0.6b", "num_thread": 1, "keep_alive": "30s",
+                           "num_predict": 4096, "max_task_seconds": 60, "model_timeout": 240})
+        with patch("pcs_agent.runtime.Ollama", side_effect=AssertionError("model must not run")):
+            result = execute("Optimize this device", config, "", [], lambda event: None)
+        self.assertEqual(result["evidence"][0]["ok"], True)
+        report = result["reply"]
+        self.assertIn("Inference CPU threads is 1", report)
+        self.assertIn("Model loaded after reply is 30s", report)
+        self.assertIn("Maximum reply tokens is 4096", report)
+        self.assertIn("task ceiling (60 s) is not longer", report)
 
     def test_reply_built_from_evidence_is_marked_so_the_console_does_not_repeat_it(self):
         with patch("pcs_agent.runtime.Ollama") as model, \

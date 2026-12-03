@@ -57,6 +57,7 @@ TOOLS = [
     ("website_report", "Save the latest website check as text and JSON in the workspace. Does not publish.", {}),
     ("open_store", "Open the configured website in the default browser.", {}),
     ("system_health", "Get current system CPU and memory. Does not terminate processes.", {}),
+    ("device_advice", "Measure this computer's CPU, memory and disk plus the settings that matter, then name the settings worth changing for the selected model. Reads only: it changes nothing, contacts no network and calls no model.", {}),
     ("list_files", "List up to 100 files in the configured workspace or attached file's folder.", {"path": "string"}),
     ("read_file", "Read a text file inside the configured workspace or the explicitly attached file. No arbitrary computer-wide access.", {"path": "string"}),
     ("instagram_queue", "Read the configured Instagram content queue as data. Includes holds; publication records are not independent account evidence.", {}),
@@ -363,6 +364,29 @@ def local_fact_request(text: str):
     return ('calculate', {'expression': expression}) if expression else None
 
 
+# A request to make this computer or this app faster is answered from measurements. A model
+# cannot see the hardware, and on a slow CPU the answer costs minutes; the ask must name a
+# device, so "optimize my website copy" keeps its writing route.
+DEVICE_NOUN = r"(?:device|pc|computer|laptop|desktop|machine|system)"
+DEVICE_ASK = (
+    re.compile(r"^(?:please\s+)?(?:help\s+(?:me\s+)?)?(?:to\s+)?"
+               r"(?:optimize|optimise|improve|speed\s+up|tune)\s+(?:this|my|the)\s+" + DEVICE_NOUN + r"\b", re.I),
+    re.compile(r"^(?:please\s+)?(?:help\s+(?:me\s+)?)?(?:make|get|help)\s+(?:this|my|the)\s+"
+               + DEVICE_NOUN + r"\s+(?:run|work|perform|respond)\s+"
+               r"(?:faster|better|quicker|more\s+quickly)\b", re.I),
+    re.compile(r"^(?:please\s+)?(?:help\s+(?:me\s+)?)?(?:make|get)\s+(?:this|my|the)\s+"
+               + DEVICE_NOUN + r"\s+(?:faster|quicker|better)\b", re.I),
+    re.compile(r"^(?:please\s+)?(?:help\s+(?:me\s+)?)?(?:make|help)\s+(?:strident|you|this\s+app)\s+"
+               r"(?:run|work|perform|respond)\s+(?:faster|better|quicker|more\s+quickly)\b", re.I),
+)
+
+
+def device_request(text: str) -> bool:
+    """Whether this is a request to speed up this computer or this app."""
+    asked = text.strip().rstrip(".!?")
+    return any(pattern.match(asked) for pattern in DEVICE_ASK)
+
+
 def direct_command(text: str):
     """Only full, unambiguous matches bypass the model. Never discard trailing tasks."""
     text = WAKE_PREFIX.sub("", text.strip(), count=1)
@@ -382,6 +406,9 @@ def direct_command(text: str):
         return "read_web", {"url": "https://" + address}
     clean = text.strip().rstrip(".!?").strip()
     lower = clean.casefold()
+    if device_request(clean):
+        # Measured facts answer this; the model has no access to the hardware.
+        return "device_advice", {}
     followup = re.fullmatch(
         r"(?:\[(?P<task_id>[a-f0-9]{8})\]\s+COMPLETE:\s+Found\s+\d{1,2}\s+web results for '[^\r\n]{1,500}'\.\s*)?"
         r"(?:where are (?:the |my )?results|show (?:me )?(?:the |my |last )?(?:search |web search )?results|what were the search results)",
@@ -678,7 +705,7 @@ class ToolRunner:
     def run(self, name: str, arguments: dict) -> dict:
         specs = {n: a for n, _, a in TOOLS}
         if name == "help":
-            return {"ok": True, "summary": "Try /capabilities for generative features; /create <request> for a draft; /team <request> for four agent stages; /bots for saved agent teams and /bots <team-id> :: <task> to run one; /image <description> for a local image (requires image service). Ready for tasks. Try: Check my website; Check my website for broken links; Read my website; Open my website; Save website report; List files; Show my products; Audit product <id>; Export listing <id>; Generate Instagram posts; Rewrite Instagram posts; Record instagram post <id> <url>; Release instagram hold <id>; Create YouTube pack <id>; Sync Gumroad; Show memory; Open Notepad; Search the web for <topic>. These commands work without model inference. Writing and complex requests use your selected local model. Coding page: write Python projects and test/debug them in Docker. Console: sandbox status; /code project-name describe the task; /testcode project-name. Coding requires a working Linux Docker engine and python:3.12-slim image. Live hosting edits require a hosting connection, which this app does not yet have.", "tools": [n for n, _, _ in TOOLS]}
+            return {"ok": True, "summary": "Try /capabilities for generative features; /create <request> for a draft; /team <request> for four agent stages; /bots for saved agent teams and /bots <team-id> :: <task> to run one; /image <description> for a local image (requires image service). Ready for tasks. Try: Optimize this device (measured here, no model); Check my website; Check my website for broken links; Read my website; Open my website; Save website report; List files; Show my products; Audit product <id>; Export listing <id>; Generate Instagram posts; Rewrite Instagram posts; Record instagram post <id> <url>; Release instagram hold <id>; Create YouTube pack <id>; Sync Gumroad; Show memory; Open Notepad; Search the web for <topic>. These commands work without model inference. Writing and complex requests use your selected local model. Coding page: write Python projects and test/debug them in Docker. Console: sandbox status; /code project-name describe the task; /testcode project-name. Coding requires a working Linux Docker engine and python:3.12-slim image. Live hosting edits require a hosting connection, which this app does not yet have.", "tools": [n for n, _, _ in TOOLS]}
         if name not in specs or not isinstance(arguments, dict):
             raise ValueError("Unknown tool or invalid arguments.")
         if set(arguments) != set(specs[name]) or any(not isinstance(v, str) for v in arguments.values()):
@@ -877,6 +904,81 @@ class ToolRunner:
         return {"ok": True, "summary": "Current system resource sample.",
                 "system_cpu_percent": psutil.cpu_percent(interval=0.2), "memory_percent": memory.percent,
                 "memory_available_gb": round(memory.available / 1024**3, 2)}
+
+    def device_advice(self) -> dict:
+        """Measured resources and the settings worth changing. Reads only; no network, no model."""
+        import platform
+        import psutil
+
+        logical = psutil.cpu_count(logical=True) or 0
+        physical = psutil.cpu_count(logical=False) or 0
+        try:
+            frequency = psutil.cpu_freq()
+            peak_mhz = int(round(frequency.max)) if frequency and frequency.max else 0
+        except (AttributeError, OSError):
+            peak_mhz = 0
+        memory = psutil.virtual_memory()
+        available_gb = round(memory.available / 1024 ** 3, 1)
+        folder = Path(self.config.get("data_dir") or ".")
+        while not folder.exists() and folder != folder.parent:
+            folder = folder.parent
+        try:
+            usage = psutil.disk_usage(str(folder))
+            disk = "%0.1f GB free of %0.1f GB" % (usage.free / 1024 ** 3, usage.total / 1024 ** 3)
+        except OSError:
+            disk = "not measured"
+        cpu = ("%d cores" % physical) if physical else "%d logical cores" % logical
+        if physical and logical and logical != physical:
+            cpu += " / %d logical" % logical
+        if peak_mhz:
+            cpu += ", up to %d MHz" % peak_mhz
+        lines = [
+            "Measured on this computer, without the model:",
+            "  System: %s %s (%s)" % (platform.system(), platform.release(), platform.machine()),
+            "  CPU: " + cpu,
+            "  Memory: %0.1f GB total, %0.1f GB available" % (memory.total / 1024 ** 3, available_gb),
+            "  Disk (settings folder): " + disk,
+            "  Selected model: " + (str(self.config.get("model")) or "none"),
+            "  Settings: %s threads, %s context tokens, %s output tokens, %s s first wait, "
+            "%s s idle, %s s task ceiling, keep-alive %s"
+            % (self.config.get("num_thread"), self.config.get("num_ctx"), self.config.get("num_predict"),
+               self.config.get("model_timeout"), self.config.get("task_timeout"),
+               self.config.get("max_task_seconds"), self.config.get("keep_alive")),
+        ]
+        advice = []
+        threads, context = self.config.get("num_thread"), self.config.get("num_ctx") or 0
+        output = self.config.get("num_predict") or 0
+        if logical and isinstance(threads, int) and threads < logical:
+            advice.append("Inference CPU threads is %d; this computer reports %d, so the model leaves cores idle."
+                          % (threads, logical))
+        if str(self.config.get("keep_alive")) in {"0", "30s"}:
+            advice.append("Model loaded after reply is %s, so every task pays the model load again; 5m keeps it "
+                          "resident while you work." % self.config.get("keep_alive"))
+        if context < 2048:
+            advice.append("Context tokens is %s; the fixed policy prompt alone is about 1,000 tokens, so 2048 is "
+                          "the smallest useful value." % self.config.get("num_ctx"))
+        if logical and logical <= 4 and output > 512:
+            advice.append("Maximum reply tokens is %d; on %d logical cores a long answer can outlast the task "
+                          "ceiling, while 256 still finishes in minutes." % (output, logical))
+        if (self.config.get("max_task_seconds") or 0) <= (self.config.get("model_timeout") or 0):
+            advice.append("The task ceiling (%s s) is not longer than the first-response wait (%s s), so a slow "
+                          "model start cannot finish." % (self.config.get("max_task_seconds"),
+                                                          self.config.get("model_timeout")))
+        if available_gb < 4:
+            advice.append("Only %0.1f GB of memory is available; close other applications before a model run."
+                          % available_gb)
+        lines.append("")
+        if advice:
+            lines.append("Settings worth changing:")
+            lines.extend("  - " + item for item in advice)
+        else:
+            lines.append("These settings already match this computer's measured resources.")
+        lines.extend(["", "Not measured here: tokens per second and first-token time, which need a model run; "
+                          "Test-Ollama.cmd reports those. No model was called for this answer."])
+        return {"ok": True,
+                "summary": "Measured this computer; %d setting%s to review."
+                           % (len(advice), "" if len(advice) == 1 else "s"),
+                "report_text": "\n".join(lines)}
 
     def _file_path(self, path: str) -> Path:
         root = Path(self.config["workspace"]).resolve()

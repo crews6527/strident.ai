@@ -6,6 +6,28 @@ and Check-Strident (`diagnose_install.py`) all read that constant. The newest en
 must match it — `tests/test_version.py` fails the build when they disagree — and each
 release is tagged `v<version>` in Git.
 
+## [3.3.44] - 2026-12-03
+
+- A request to speed up this computer is answered from measurements instead of the model, so a slow
+  CPU cannot turn it into a multi-minute wait or a timeout. `direct_command` recognises `help
+  optimize this device so you are able to function better`, `optimize my PC`, `make this computer
+  faster`, `help this device run better` and `Make Strident run faster`, and routes them to the new
+  `device_advice` tool. It reports the operating system, physical and logical core count, peak MHz,
+  total and available memory, free disk in the settings folder, the selected model and the settings
+  that govern a run, then names only the settings that do not fit those measurements: inference
+  threads below the logical core count, `keep_alive` of `0` or `30s`, a context below 2,048 tokens,
+  more than 512 output tokens on four or fewer logical cores, a task ceiling not longer than the
+  first-response wait, and under 4 GB of available memory. It makes no network request, changes
+  nothing and constructs no model client. The route requires a device noun, so `optimize my website
+  copy` and `Write a blog post about optimizing this computer` keep the writing route. Measured on
+  this computer through `execute` with `pcs_agent.runtime.Ollama` patched to raise: status
+  `complete`, route `direct`, tool `device_advice`, and a reply naming the measured core count,
+  memory and free disk. The same sentence took 80.2 s through `qwen3:0.6b` and failed at 240 s with
+  `qwen3.5:2b`; this route answers in under a second. Covered by
+  `tests.test_core.RoutingTests.test_device_optimization_requests_take_the_measured_route`,
+  `tests.test_core.RuntimeTests.test_device_advice_never_calls_ollama` and
+  `test_device_advice_names_settings_that_do_not_fit_this_computer`.
+
 ## [3.3.43] - 2026-12-03
 
 - The pinned PDF reader moves from pypdf 6.21.1 to 6.21.4, which clears all ten open high-severity
