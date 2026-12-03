@@ -1,8 +1,7 @@
 @echo off
 setlocal
 if not exist "%~dp0Recover-Strident.ps1" (
-  echo Recover-Strident.ps1 is missing next to this file.
-  echo If you opened this command from inside the downloaded ZIP, Windows extracted only it.
+  echo This is not a complete Strident folder: Recover-Strident.ps1 is missing.
   echo Extract the whole ZIP to a folder, then run Install-Strident.cmd from there.
   pause
   exit /b 1

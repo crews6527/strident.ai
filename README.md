@@ -1,10 +1,10 @@
-# Desktop update (3.3.41)
+# Desktop update (3.3.42)
 
-See [Windows and Mac launch instructions and live acceptance checks](docs/desktop-recovery.md). Every launcher `.cmd`, including the launch and update commands, now says to extract the whole package when started from inside the downloaded ZIP, described under [3.3.41 changes](#3341-changes). The manifest check now names a tracked file it does not cover, described under [3.3.39 changes](#3339-changes). Releases are signed from this build on, described under [3.3.38 changes](#3338-changes). `Tag-Strident-Release.ps1` searches fetched refs when it resolves a release commit, described under [3.3.37 changes](#3337-changes). `Apply-Strident-Update` also checks that the desktop shortcut starts the folder it just updated and offers to retarget it, described under [3.3.36 changes](#3336-changes); the 3.3.35 compliance change is under [3.3.35 changes](#3335-changes), and the 3.3.34 shortcut-alias fix is under [3.3.34 changes](#3334-changes). Real model generation on your computer still requires live verification.
+See [Windows and Mac launch instructions and live acceptance checks](docs/desktop-recovery.md). Every launcher `.cmd` says to extract the whole package when its companion file is missing, which covers both the ZIP preview and a file copied out on its own, described under [3.3.42 changes](#3342-changes). The manifest check now names a tracked file it does not cover, described under [3.3.39 changes](#3339-changes). Releases are signed from this build on, described under [3.3.38 changes](#3338-changes). `Tag-Strident-Release.ps1` searches fetched refs when it resolves a release commit, described under [3.3.37 changes](#3337-changes). `Apply-Strident-Update` also checks that the desktop shortcut starts the folder it just updated and offers to retarget it, described under [3.3.36 changes](#3336-changes); the 3.3.35 compliance change is under [3.3.35 changes](#3335-changes), and the 3.3.34 shortcut-alias fix is under [3.3.34 changes](#3334-changes). Real model generation on your computer still requires live verification.
 
 ## Build version
 
-The build identifies itself with `pcs_agent.__version__`. The console title, the task log, `apply_update.py` and Check-Strident (`diagnose_install.py`) read that constant rather than this page. [CHANGELOG.md](CHANGELOG.md) records every release, the current release is tagged `v3.3.41` in Git, and Check-Strident fails when the installed constant and the newest changelog entry disagree.
+The build identifies itself with `pcs_agent.__version__`. The console title, the task log, `apply_update.py` and Check-Strident (`diagnose_install.py`) read that constant rather than this page. [CHANGELOG.md](CHANGELOG.md) records every release, the current release is tagged `v3.3.42` in Git, and Check-Strident fails when the installed constant and the newest changelog entry disagree.
 
 ## Tag a release
 
@@ -21,6 +21,12 @@ It also checks the release signature first: a commit that carries `release_key.j
 
 No argument is needed, even when the branch tip is a later documentation commit: it reads the version from `pcs_agent/__init__.py`, then tags the commit that already carries tag `v<version>` or, when the tag is missing here, the newest commit that reports `__version__ = "<version>"` and carries a matching `SHA256SUMS.sig`. Before the first release key ships there is nothing to verify, so it falls back to the commit that set the version.
 It refuses to tag a commit whose build version differs, stops once the checkout ships `release_key.json` and no commit for the version has a valid signature (naming the commit it found and why), creates the annotated tag only when it is missing, pushes just `refs/tags/v<version>`, and confirms with `git ls-remote` that the remote reports the tag on that commit. Re-running it is safe: an existing tag is accepted only when it points at that commit, and a tag already published there is not pushed again. Pass `-Commit <sha>` (and `-Version` if the build file does not carry it yet) to tag a specific commit instead. It creates no GitHub release page and moves no branch.
+
+## 3.3.42 changes
+
+The ZIP-preview guard now says the folder is not a complete Strident folder and names the missing
+file, which is accurate whether the command came from the ZIP preview or was copied out on its own.
+See [docs/verification.md](docs/verification.md).
 
 ## 3.3.41 changes
 
@@ -315,7 +321,7 @@ Run `Verify-Idle.cmd` for a thirty-second console CPU sample. It uses temporary 
 
 Run `Verify-Manifest.cmd` after changing any shipped file: in a git checkout it compares `SHA256SUMS.txt` with the tracked tree and lists a file that is missing, extra, altered or still untracked, and `Verify-Manifest.cmd --write` regenerates the manifest in the committed order once the new files are added to git. In an installed copy, which has no git history, the same command compares the folder with the shipped manifest in both directions and names a file that is missing, altered or added; it cannot regenerate the manifest there. `Launch-Strident.cmd` runs `guard_strident.py --integrity` on every start, which hashes the files the manifest lists and refuses an unexpected Python file; the manifest check covers the whole folder and adds the `SHA256SUMS.sig` verification.
 
-[Verification](docs/verification.md) records the checks run for 3.3.41 and their limits; records from earlier builds are kept, clearly dated, in [verification history](docs/history/verification.md). Windows shortcuts, tray behavior, actual model speed and live account operations still require checks on the Windows computer.
+[Verification](docs/verification.md) records the checks run for 3.3.42 and their limits; records from earlier builds are kept, clearly dated, in [verification history](docs/history/verification.md). Windows shortcuts, tray behavior, actual model speed and live account operations still require checks on the Windows computer.
 
 ## Source and licenses
 

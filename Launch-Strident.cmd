@@ -2,8 +2,7 @@
 setlocal
 pushd "%~dp0"
 if not exist "%~dp0guard_strident.py" (
-  echo guard_strident.py is missing next to this file.
-  echo If you opened this command from inside the downloaded ZIP, Windows extracted only it.
+  echo This is not a complete Strident folder: guard_strident.py is missing.
   echo Extract the whole ZIP to a folder, then run Install-Strident.cmd from there.
   pause
   popd

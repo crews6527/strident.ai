@@ -6,6 +6,17 @@ and Check-Strident (`diagnose_install.py`) all read that constant. The newest en
 must match it — `tests/test_version.py` fails the build when they disagree — and each
 release is tagged `v<version>` in Git.
 
+## [3.3.42] - 2026-12-03
+
+- The ZIP-preview guard message no longer claims Windows extracted only the one file. The same
+  missing-companion state also occurs when a single `.cmd` is copied out of an extracted folder, so
+  each of the five wrappers now says the folder is not a complete Strident folder, names the missing
+  file, and tells the user to extract the whole ZIP and run the right command there. The guard and
+  its test are shorter: the test drops the redundant "no PowerShell/Python error" assertions and
+  the manual cleanup, and uses `subTest` so a failure names the wrapper.
+- The build constant, this changelog, the README, START-HERE and the integrity manifest report
+  3.3.42.
+
 ## [3.3.41] - 2026-12-03
 
 - The ZIP-preview guard covers every Windows launcher. `Launch-Strident.cmd` reported a missing

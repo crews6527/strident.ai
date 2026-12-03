@@ -1,4 +1,4 @@
-# Verification: 3.3.41
+# Verification: 3.3.42
 
 Checks run December 3, 2026 on Windows 11 with CPython 3.12.10 in the package virtual
 environment, and earlier on Linux with CPython 3.12. On Linux, Qt loaded offscreen from a venv
@@ -11,6 +11,15 @@ release; the 3.3.15–3.3.37 checks listed below were re-run unchanged by the fu
 tree.
 
 ## What changed in this release
+
+- (3.3.42) The ZIP-preview guard message no longer says Windows extracted only the one file. A
+  single `.cmd` copied out of an extracted folder produces the same missing-companion state, so
+  each of the five wrappers now prints `This is not a complete Strident folder: <file> is missing.`
+  and tells the user to extract the whole ZIP and run the right command there. The redundant
+  "no PowerShell/Python error" assertions and manual cleanup left the test, which now uses
+  `subTest` so a failure names the wrapper. Measured on this tree: each wrapper copied alone into
+  an empty folder printed that message and exited 1; `tests.test_launcher_wrappers` repeats that
+  in `cmd.exe` and asserts the guard precedes the real work for all five.
 
 - (3.3.41) The ZIP-preview guard covers the launch and update commands. Started from inside the
   downloaded ZIP, `Launch-Strident.cmd` reported `The dedicated Python environment is missing. Run
