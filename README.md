@@ -275,7 +275,7 @@ Strident is a Windows desktop assistant for Prompt Copy Studio. It uses Python 3
 
 Python, the `.venv` the installer creates, Ollama model setup and the GPU notes are in [SETUP.md](SETUP.md). Every settings key and the local `config.json` are documented in [CONFIG.md](CONFIG.md).
 
-Keep the project folder in place after creating the shortcut. Run `Create-Desktop-Shortcut.cmd` if you later move the project. Dependencies need internet access during installation. Ollama and model weights are installed separately.
+Keep the project folder in place after creating the shortcut. Run `Create-Desktop-Shortcut.cmd` if you later move the project; double-click the `.cmd`, not `Create-Desktop-Shortcut.ps1`, which has no file association on this PC and does nothing when double-clicked. Dependencies need internet access during installation. Ollama and model weights are installed separately.
 
 ## Available workflows
 

@@ -50,7 +50,8 @@ access during installation; the installed app does not.
 4. Start the app with the **Strident.AI** shortcut or `.\Launch-Strident.cmd`.
 
 The shortcut records the folder path. If you move the folder later, run
-`Create-Desktop-Shortcut.cmd` again.
+`Create-Desktop-Shortcut.cmd` again. Double-click the `.cmd`, not `Create-Desktop-Shortcut.ps1`:
+this PC has no `.ps1` file association, so double-clicking the `.ps1` does nothing.
 
 Mac users run `bash Install-Strident.command` and then `bash Launch-Strident.command` in Terminal;
 see [docs/desktop-recovery.md](docs/desktop-recovery.md). The `.command` files are bash scripts —
