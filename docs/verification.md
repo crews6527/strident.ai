@@ -1,4 +1,4 @@
-# Verification: 3.3.42
+# Verification: 3.3.43
 
 Checks run December 3, 2026 on Windows 11 with CPython 3.12.10 in the package virtual
 environment, and earlier on Linux with CPython 3.12. On Linux, Qt loaded offscreen from a venv
@@ -11,6 +11,17 @@ release; the 3.3.15–3.3.37 checks listed below were re-run unchanged by the fu
 tree.
 
 ## What changed in this release
+
+- (3.3.43) The PDF reader moves from pypdf 6.21.1 to 6.21.4, clearing the ten open high-severity
+  advisories: GHSA-6c7f-9265-g8fw, GHSA-jr96-gvgh-j3r4 and GHSA-gmh7-3g9r-mjh5 need 6.21.2;
+  GHSA-x3rh-gjgm-fmqc, GHSA-62m5-6wh8-28x7, GHSA-4vqv-7265-gm2w and GHSA-42gh-23hr-vphw need
+  6.21.3; GHSA-mfr5-77xh-9j7h, GHSA-cggf-277g-3q54 and GHSA-5849-834g-hvw5 need 6.21.4. All ten
+  concerned malformed-PDF loops or memory use in the Store page page-count audit, which parses a
+  user-selected file of at most 100 MB. `requirements.txt`, `THIRD_PARTY_NOTICES.md`,
+  `licenses/pypdf-6.21.4.txt` and `docs/dependency-audit.json` carry the pin. Measured on this
+  tree: `pip install pypdf==6.21.4` replaced 6.21.1, `pip check` reported no broken requirements,
+  the installed version reported 6.21.4, and the full suite passed on the new pin: 426 tests, OK,
+  3 skipped.
 
 - (3.3.42) The ZIP-preview guard message no longer says Windows extracted only the one file. A
   single `.cmd` copied out of an extracted folder produces the same missing-companion state, so

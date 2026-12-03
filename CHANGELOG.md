@@ -6,6 +6,17 @@ and Check-Strident (`diagnose_install.py`) all read that constant. The newest en
 must match it — `tests/test_version.py` fails the build when they disagree — and each
 release is tagged `v<version>` in Git.
 
+## [3.3.43] - 2026-12-03
+
+- The pinned PDF reader moves from pypdf 6.21.1 to 6.21.4, which clears all ten open high-severity
+  advisories (GHSA-6c7f-9265-g8fw, GHSA-jr96-gvgh-j3r4, GHSA-gmh7-3g9r-mjh5, GHSA-x3rh-gjgm-fmqc,
+  GHSA-62m5-6wh8-28x7, GHSA-4vqv-7265-gm2w, GHSA-42gh-23hr-vphw, GHSA-mfr5-77xh-9j7h,
+  GHSA-cggf-277g-3q54, GHSA-5849-834g-hvw5). Each described a malformed-PDF loop or memory blowup
+  in the page-count audit on the Store page. The third-party notices, the bundled 6.21.4 license
+  text and `docs/dependency-audit.json` carry the new pin.
+- The build constant, this changelog, the README, START-HERE and the integrity manifest report
+  3.3.43.
+
 ## [3.3.42] - 2026-12-03
 
 - The ZIP-preview guard message no longer claims Windows extracted only the one file. The same
