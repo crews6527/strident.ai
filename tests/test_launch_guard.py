@@ -1,12 +1,11 @@
 import hashlib
-import os
 from pathlib import Path
-import subprocess
 import sys
 import tempfile
 import unittest
 from unittest.mock import patch
 import guard_strident as guard
+from child_env import run_child
 
 
 class LaunchGuardTests(unittest.TestCase):
@@ -60,9 +59,8 @@ class LaunchGuardTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as folder:
             root = Path(folder)
             (root / 'json.py').write_text('raise RuntimeError("foreign PYTHONPATH executed")')
-            result = subprocess.run([sys.executable, '-I', str(Path(guard.__file__).resolve()), '--check'],
-                                    env={**os.environ, 'PYTHONPATH': folder, 'LOCALAPPDATA': folder},
-                                    capture_output=True, text=True, timeout=20)
+            result = run_child([sys.executable, '-I', str(Path(guard.__file__).resolve()), '--check'],
+                               env={'PYTHONPATH': folder, 'LOCALAPPDATA': folder}, timeout=20)
             self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
             self.assertIn('No model or task was run', result.stdout)
             self.assertTrue(list((root / 'PromptCopyStudioAgent/startup-logs').glob('*.log')))

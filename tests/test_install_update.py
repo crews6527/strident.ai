@@ -13,6 +13,7 @@ from unittest.mock import patch, Mock
 from apply_update import (check_not_running, ensure_desktop_shortcut, install, installed_versions,
                           manifest_files, restore_dependencies, running_processes, shortcut_folder,
                           source_path_allowed, validate_target, verify)
+from child_env import child_environment, run_child
 from diagnose_install import installation_report, collect_model_evidence
 from pcs_agent.config import validate
 
@@ -112,8 +113,7 @@ class InstallationTests(unittest.TestCase):
         self.assertTrue(found['pip'])
         self.assertIsNone(found['strident-not-installed'])
         environment = self.root/'cleanenv'
-        subprocess.run([sys.executable, '-m', 'venv', str(environment)], check=True,
-                       capture_output=True, timeout=120)
+        run_child([sys.executable, '-m', 'venv', str(environment)], check=True, timeout=120)
         python = environment/('Scripts/python.exe' if sys.platform == 'win32' else 'bin/python')
         installed = installed_versions(python, ['pip'])
         self.assertTrue(restore_dependencies(python, installed))
@@ -191,7 +191,8 @@ class InstallationTests(unittest.TestCase):
     def test_the_launch_guard_child_counts_as_a_running_app(self):
         (self.target / 'guard_strident.py').write_text('import time\ntime.sleep(20)\n', encoding='utf-8')
         child = subprocess.Popen([sys.executable, str(self.target / 'guard_strident.py'), '--child'],
-                                 cwd=self.target)
+                                 cwd=self.target, stdin=subprocess.DEVNULL,
+                                 env=child_environment())
         try:
             found = []
             with patch('apply_update.interpreter', return_value=Path(sys.executable)):
