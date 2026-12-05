@@ -1,14 +1,15 @@
-"""Environment and invocation for the git, PowerShell and Python children tests start.
+"""How tests start child processes: an isolated environment and a deadline that ends.
 
-A child that inherits the developer's terminal can block while the test holds its
-stdout pipe open: a git credential helper, a gpg passphrase or a host-key question
-waits for a human that is not there, and the whole discover run hangs instead of
-failing. A child that inherits the developer's repository pointers is worse, because
-GIT_DIR and its relatives make ``git -C <temporary folder>`` operate on the checkout
-the suite was started from, so a test can stage or commit into a real repository.
-
-Both are removed here, along with the user's and the machine's git configuration, so
-a fixture behaves the same on every computer and in CI.
+Two things go wrong when a test lets a child inherit this process as-is. A child that
+inherits the terminal can block while the test holds its stdout pipe open — a git
+credential helper, a gpg passphrase or a host-key question waits for a human that is
+not there — and a timeout does not help, because ``subprocess.run`` kills only the
+process it started: the git PowerShell launched keeps the captured pipe open and the
+re-read after the kill waits on it forever. A child that inherits the repository
+pointers in GIT_DIR and its relatives is worse: ``git -C <temporary folder>`` then
+operates on the checkout the suite was started from, so a test can stage or commit
+into a real repository. Children are therefore always built here, with the environment
+cleaned below, and a deadline that kills the whole tree and releases the pipes.
 """
 
 import os
@@ -30,7 +31,13 @@ REPO_POINTERS = (
 
 # Programs git or ssh would launch to ask a person for input. Removed rather than
 # overridden, so the child falls back to its own defaults instead of ours.
-ANSWER_HOOKS = ('GIT_ASKPASS', 'SSH_ASKPASS', 'GIT_SSH_COMMAND')
+ANSWER_HOOKS = ('GIT_ASKPASS', 'SSH_ASKPASS')
+
+# Removed by prefix, because names cannot cover them all. GIT_CONFIG_COUNT with
+# GIT_CONFIG_KEY_n/GIT_CONFIG_VALUE_n, GIT_CONFIG_PARAMETERS and a bare GIT_CONFIG
+# inject settings that outlive GIT_CONFIG_GLOBAL (a credential helper among them), and
+# GIT_SSH can point at a GUI helper just like GIT_SSH_COMMAND.
+INHERITED_PREFIXES = ('GIT_CONFIG', 'GIT_SSH')
 
 
 def child_environment(overrides=None):
@@ -41,7 +48,8 @@ def child_environment(overrides=None):
     still add PYTHONPATH, LOCALAPPDATA or QT_QPA_PLATFORM for its own child.
     """
     env = {name: value for name, value in os.environ.items()
-           if name not in REPO_POINTERS and name not in ANSWER_HOOKS}
+           if name not in REPO_POINTERS and name not in ANSWER_HOOKS
+           and not name.startswith(INHERITED_PREFIXES)}
     env.update(
         GIT_TERMINAL_PROMPT='0',
         GIT_CONFIG_NOSYSTEM='1',
@@ -53,32 +61,32 @@ def child_environment(overrides=None):
     return env
 
 
-def run_child(command, cwd=None, timeout=60, env=None, check=False, **options):
-    """Run a test child with stdin closed, an isolated environment and a real deadline.
-
-    ``subprocess.run`` only kills the process it started. When that process is
-    PowerShell, the git it launched survives, keeps the captured stdout pipe open,
-    and the re-read that ``run`` does after the kill waits on it forever, so the
-    timeout never ends the hang. Here the whole tree is killed and the pipes are
-    released before TimeoutExpired is raised.
-    """
-    capture = options.pop('capture_output', True)
-    options.setdefault('text', True)
-    if capture:
-        options.setdefault('stdout', subprocess.PIPE)
-        options.setdefault('stderr', subprocess.PIPE)
-    if os.name == 'nt':
-        child = subprocess.Popen(command, cwd=cwd, stdin=subprocess.DEVNULL,
-                                 env=child_environment(env), **options)
-    else:
+def popen_child(command, cwd=None, env=None, **options):
+    """Start a test child: stdin closed, output captured as text, isolated environment."""
+    configured = dict(stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                      text=True, env=child_environment(env))
+    if os.name != 'nt':
         # Its own session, so a signal reaches the grandchildren it started.
-        child = subprocess.Popen(command, cwd=cwd, stdin=subprocess.DEVNULL,
-                                 env=child_environment(env), start_new_session=True, **options)
+        configured.setdefault('start_new_session', True)
+    configured.update(options)
+    return subprocess.Popen(command, cwd=cwd, **configured)
+
+
+def run_child(command, cwd=None, timeout=60, env=None, check=False, **options):
+    """Run a test child to completion, killing its whole tree if the deadline passes."""
+    child = popen_child(command, cwd=cwd, env=env, **options)
     try:
         stdout, stderr = child.communicate(timeout=timeout)
-    except subprocess.TimeoutExpired:
-        kill_tree(child)
-        raise subprocess.TimeoutExpired(command, timeout) from None
+    except subprocess.TimeoutExpired as error:
+        output, errors = kill_tree(child)
+        # On Windows the first communicate() raises without the output it had already
+        # collected, so the pipes drained by the kill are attached: a timeout has to
+        # show what the child was printing when it stopped answering.
+        if error.output is None:
+            error.output = output
+        if error.stderr is None:
+            error.stderr = errors
+        raise error from None
     result = subprocess.CompletedProcess(command, child.returncode, stdout, stderr)
     if check:
         result.check_returncode()
@@ -86,7 +94,7 @@ def run_child(command, cwd=None, timeout=60, env=None, check=False, **options):
 
 
 def kill_tree(child):
-    """Kill a child process and everything it started, then release its pipes."""
+    """Kill a child and everything it started, returning what was left in its pipes."""
     if os.name == 'nt':
         subprocess.run(['taskkill', '/F', '/T', '/PID', str(child.pid)],
                        stdin=subprocess.DEVNULL, capture_output=True, timeout=60)
@@ -98,7 +106,7 @@ def kill_tree(child):
     try:
         # Reaping reads whatever is left in the pipes, which is why it needs its own
         # deadline: a grandchild that escaped the kill would otherwise block here.
-        child.communicate(timeout=10)
+        return child.communicate(timeout=10)
     except subprocess.TimeoutExpired:
         for stream in (child.stdout, child.stderr):
             if stream is not None:
@@ -107,3 +115,4 @@ def kill_tree(child):
             child.wait(timeout=10)
         except subprocess.TimeoutExpired:
             pass
+        return None, None
