@@ -131,8 +131,15 @@ embedded credentials is rejected when settings are loaded or saved (see [CONFIG.
 The automated suite runs from the package folder:
 
 ```powershell
-.\.venv\Scripts\python.exe -m unittest discover -s tests -v
+.\.venv\Scripts\python.exe run_suite.py
 ```
+
+`run_suite.py` runs the same discovery as `python -m unittest discover -s tests -v` and
+watches it: a test that has not finished for five minutes prints its name and the stack
+of every thread, and again five minutes later, so a suite that hangs in CI names the test
+instead of ending silently at the job timeout. `--hang-seconds` sets that limit, `-s` and
+`-p` choose another folder or pattern, and `-q` shortens the report. The plain
+`discover` command still runs the same tests, without the watchdog.
 
 A clone can refuse a stale manifest before the commit exists:
 

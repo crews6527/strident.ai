@@ -85,11 +85,14 @@ jobs:
       - run: python verify_idle.py --seconds 5 --output idle-result.json
       - run: python -I guard_strident.py --check
       - name: Run the full unit suite
+        # run_suite.py dumps every thread when a test stops making progress, so a hang
+        # arrives in the log with the test that caused it before this job cap ends it.
+        timeout-minutes: 20
         env:
           # The entrypoint test opens a native window where the runner provides one; the rest
           # of the suite stays offscreen. Windows-only failures are caught here, not at install.
           STRIDENT_TEST_QT_PLATFORM: "${{ runner.os == 'Windows' && 'windows' || 'offscreen' }}"
-        run: python -m unittest discover -s tests -v
+        run: python run_suite.py
       - name: Exercise Mac installer and native desktop window
         if: runner.os == 'macOS'
         env:
