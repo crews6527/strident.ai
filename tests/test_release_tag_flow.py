@@ -1,3 +1,4 @@
+import os
 import shutil
 import subprocess
 import sys
@@ -8,9 +9,19 @@ from pathlib import Path
 POWERSHELL = shutil.which('powershell.exe') or shutil.which('powershell') or shutil.which('pwsh')
 ROOT = Path(__file__).resolve().parent.parent
 
+# Never let a child wait for a human: a git credential helper or a host-key question would
+# block on a pipe the test is holding open, hanging the whole discover run instead of failing.
+NONINTERACTIVE = dict(
+    os.environ,
+    GIT_TERMINAL_PROMPT='0',
+    GCM_INTERACTIVE='never',
+    GIT_SSH_COMMAND='ssh -o BatchMode=yes',
+)
+
 
 def git(cwd, *args):
-    result = subprocess.run(['git', *args], cwd=cwd, capture_output=True, text=True, timeout=60)
+    result = subprocess.run(['git', *args], cwd=cwd, capture_output=True, text=True, timeout=60,
+                            stdin=subprocess.DEVNULL, env=NONINTERACTIVE)
     if result.returncode != 0:
         raise AssertionError('git ' + ' '.join(args) + ' failed: ' + (result.stderr or result.stdout))
     return result.stdout.strip()
@@ -58,7 +69,8 @@ class FetchedReleaseCommitTests(unittest.TestCase):
                 command += ['-ExecutionPolicy', 'Bypass']
             command += ['-File', str(embedded)]
             result = subprocess.run(command, cwd=installed, capture_output=True, text=True,
-                                    encoding='utf-8', errors='replace', timeout=120)
+                                    encoding='utf-8', errors='replace', timeout=120,
+                                    stdin=subprocess.DEVNULL, env=NONINTERACTIVE)
             output = result.stdout + result.stderr
             self.assertEqual(result.returncode, 0, output)
             self.assertIn('fetching origin', output)
