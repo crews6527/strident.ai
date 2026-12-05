@@ -123,6 +123,7 @@ embedded credentials is rejected when settings are loaded or saved (see [CONFIG.
 | `Live-Test.cmd` | Starts the real server with isolated `.live-test` data for account and preview checks. |
 | `Recover-Strident.cmd` | Rebuilds a broken `.venv` in this folder. Refuses while this copy is running. |
 | `Sign-Release.ps1` | Signs `SHA256SUMS.txt` into `SHA256SUMS.sig` with the owner's private key, or verifies it with `-Verify`. `-CreateKey` makes the key once and writes the public `release_key.json`, and signs nothing: run `git add release_key.json` and `Verify-Manifest.cmd --write`, then the script without `-CreateKey`. |
+| `Enable-Commit-Check.cmd` | Points this clone at `.githooks/pre-commit`, so `check_commit_manifest.py` compares the files staged for a commit with `SHA256SUMS.txt` and its signature and refuses the commit when they disagree, naming the file and the two commands that fix it. It reads the index rather than the working tree, so a file staged and then edited again is still caught. It lives in a dot folder, so the hook is not part of the shipped package. `git config --local --unset core.hooksPath` removes it; `git commit --no-verify` skips it for one commit, and CI checks the pushed tree either way. |
 | `Tag-Strident-Release.ps1` | Creates and pushes the annotated release tag at the newest commit that reports the version and carries a matching release signature, or, before a key ships, the commit that set the version. Once the checkout ships `release_key.json` it stops and names the commit when no commit for the version verifies, rather than tag an unsigned commit; the signature result is recorded in the tag message, and `-DryRun` and `-VerifySignature` tag nothing. |
 | `tests\tag_signature_smoke.ps1` | Shows the tag script refusing an unsigned or stale manifest. Builds a scratch repository; creates no tag and pushes nothing. |
 | `Apply-Strident-Update.cmd` | Updates an installed copy from a separately extracted package, with backup and rollback. Offers to close a Strident that is still open from that folder. After the copy it checks the dependency pins, `guard_strident.py --integrity`, that `main` and the agent modules import headlessly, and one direct command against temporary data; the full suite runs in the installer and CI. Removes source files the new manifest no longer lists; the backup holds them. A rollback also reinstalls the dependency versions the installation had before the update. |
@@ -132,6 +133,14 @@ The automated suite runs from the package folder:
 ```powershell
 .\.venv\Scripts\python.exe -m unittest discover -s tests -v
 ```
+
+A clone can refuse a stale manifest before the commit exists:
+
+```powershell
+.\Enable-Commit-Check.cmd
+```
+
+That runs once per clone and makes every commit check the staged tree against `SHA256SUMS.txt` and `SHA256SUMS.sig` first.
 
 Passing these checks does not verify your installed model or your machine's GPU behaviour; use
 `Test-Ollama.cmd` and a real task for that.

@@ -13,7 +13,7 @@ from unittest.mock import patch, Mock
 from apply_update import (check_not_running, ensure_desktop_shortcut, install, installed_versions,
                           manifest_files, restore_dependencies, running_processes, shortcut_folder,
                           source_path_allowed, validate_target, verify)
-from child_env import popen_child, run_child
+from child_env import kill_tree, popen_child, run_child
 from diagnose_install import installation_report, collect_model_evidence
 from pcs_agent.config import validate
 
@@ -202,10 +202,11 @@ class InstallationTests(unittest.TestCase):
                     time.sleep(0.2)
             self.assertIn(child.pid, [item['pid'] for item in found])
         finally:
-            # tearDown runs before addCleanup, so release the child's working directory here
-            # or Windows cannot remove the temporary folder (WinError 32).
-            child.kill()
-            child.wait()
+            # The venv's python.exe is a launcher that starts the real interpreter as its own
+            # child, so killing the Popen pid alone can leave that interpreter running with
+            # guard_strident.py and this folder still open behind it, which is what made
+            # tearDown fail with WinError 32. The shared helper kills the whole tree.
+            kill_tree(child)
 
     def test_new_source_folder_cannot_be_mistaken_for_existing_installation(self):
         with self.assertRaisesRegex(ValueError,'extracted update'): validate_target(self.source,self.files,self.source)

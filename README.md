@@ -360,6 +360,8 @@ Signing a release, on the owner's PC:
 
 The first time only, `-CreateKey` creates the private key (`release-key.private.xml`, which git ignores), writes `release_key.json`, and prints the key block published below. It signs nothing: add the key with `git add release_key.json`, rebuild the manifest with `Verify-Manifest.cmd --write`, then run `.\Sign-Release.ps1` and `.\Sign-Release.ps1 -Verify`. A signature made before that rebuild would not match the rebuilt manifest.
 
+A clone can refuse such a commit before it is made: run `Enable-Commit-Check.cmd` once, and `check_commit_manifest.py` compares the staged files with `SHA256SUMS.txt` and its signature on every commit, refusing the commit and naming `Verify-Manifest.cmd --write` and `Sign-Release.ps1` when they disagree. CI checks the same thing after a push, so nothing skipped with `git commit --no-verify` lands unverified.
+
 **Published release key**
 
 ```json

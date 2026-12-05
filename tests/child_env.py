@@ -9,7 +9,10 @@ re-read after the kill waits on it forever. A child that inherits the repository
 pointers in GIT_DIR and its relatives is worse: ``git -C <temporary folder>`` then
 operates on the checkout the suite was started from, so a test can stage or commit
 into a real repository. Children are therefore always built here, with the environment
-cleaned below, and a deadline that kills the whole tree and releases the pipes.
+cleaned below, and a deadline that kills the whole tree and releases the pipes. Closing
+stdin and keeping the output text is part of that, not incidental: the tests assert on
+strings, and a child that could read the terminal would wait for an answer no test can
+give.
 """
 
 import os
@@ -61,20 +64,24 @@ def child_environment(overrides=None):
     return env
 
 
-def popen_child(command, cwd=None, env=None, **options):
-    """Start a test child: stdin closed, output captured as text, isolated environment."""
-    configured = dict(stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-                      text=True, env=child_environment(env))
+def popen_child(command, cwd=None, overrides=None, **options):
+    """Start a test child: stdin closed, output captured as text, isolated environment.
+
+    ``overrides`` are added to that environment, not substituted for it. ``options`` are
+    Popen settings beyond the fixed ones, in practice the encoding for a child whose
+    output is not UTF-8.
+    """
+    fixed = dict(stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                 text=True, env=child_environment(overrides))
     if os.name != 'nt':
         # Its own session, so a signal reaches the grandchildren it started.
-        configured.setdefault('start_new_session', True)
-    configured.update(options)
-    return subprocess.Popen(command, cwd=cwd, **configured)
+        fixed['start_new_session'] = True
+    return subprocess.Popen(command, cwd=cwd, **{**fixed, **options})
 
 
-def run_child(command, cwd=None, timeout=60, env=None, check=False, **options):
+def run_child(command, cwd=None, timeout=60, overrides=None, check=False, **options):
     """Run a test child to completion, killing its whole tree if the deadline passes."""
-    child = popen_child(command, cwd=cwd, env=env, **options)
+    child = popen_child(command, cwd=cwd, overrides=overrides, **options)
     try:
         stdout, stderr = child.communicate(timeout=timeout)
     except subprocess.TimeoutExpired as error:
@@ -96,8 +103,13 @@ def run_child(command, cwd=None, timeout=60, env=None, check=False, **options):
 def kill_tree(child):
     """Kill a child and everything it started, returning what was left in its pipes."""
     if os.name == 'nt':
-        subprocess.run(['taskkill', '/F', '/T', '/PID', str(child.pid)],
-                       stdin=subprocess.DEVNULL, capture_output=True, timeout=60)
+        # This runs inside the handler that is holding the child's output, so it must not
+        # be able to raise and replace that exception with its own failure.
+        try:
+            subprocess.run(['taskkill', '/F', '/T', '/PID', str(child.pid)],
+                           stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=60)
+        except (OSError, subprocess.SubprocessError):
+            pass
     else:
         try:
             os.killpg(os.getpgid(child.pid), signal.SIGKILL)

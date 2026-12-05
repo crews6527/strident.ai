@@ -60,7 +60,7 @@ class LaunchGuardTests(unittest.TestCase):
             root = Path(folder)
             (root / 'json.py').write_text('raise RuntimeError("foreign PYTHONPATH executed")')
             result = run_child([sys.executable, '-I', str(Path(guard.__file__).resolve()), '--check'],
-                               env={'PYTHONPATH': folder, 'LOCALAPPDATA': folder}, timeout=20)
+                               overrides={'PYTHONPATH': folder, 'LOCALAPPDATA': folder}, timeout=20)
             self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
             self.assertIn('No model or task was run', result.stdout)
             self.assertTrue(list((root / 'PromptCopyStudioAgent/startup-logs').glob('*.log')))

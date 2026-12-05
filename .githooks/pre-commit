@@ -1,0 +1,16 @@
+#!/bin/sh
+# Refuse a commit whose staged files do not match SHA256SUMS.txt or its signature.
+#
+# Installed once per clone with Enable-Commit-Check.cmd, which points git at this
+# folder. It lives in a dot folder so it stays out of the shipped package. CI checks
+# the same thing after a push; this makes the same mistake fail in the checkout that
+# would push it. "git commit --no-verify" skips the check.
+root=$(git rev-parse --show-toplevel) || exit 1
+for candidate in "$root/.venv/Scripts/python.exe" "$root/.venv/bin/python" python3 python; do
+    if command -v "$candidate" >/dev/null 2>&1; then
+        exec "$candidate" "$root/check_commit_manifest.py"
+    fi
+done
+echo 'Release manifest check could not run: no Python was found for this checkout.' >&2
+echo 'Run Install-Strident.cmd to create .venv, or commit with "git commit --no-verify".' >&2
+exit 1
