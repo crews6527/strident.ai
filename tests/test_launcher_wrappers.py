@@ -1,9 +1,10 @@
 import os
 from pathlib import Path
 import shutil
-import subprocess
 import tempfile
 import unittest
+
+from child_env import run_child
 
 REPO = Path(__file__).resolve().parents[1]
 # command: (file that must be beside it, the line that starts the real work)
@@ -32,9 +33,7 @@ class LauncherWrapperTests(unittest.TestCase):
                 with self.subTest(command=command):
                     target = Path(folder) / command
                     shutil.copyfile(REPO / command, target)
-                    result = subprocess.run(['cmd', '/c', str(target)],
-                                            stdin=subprocess.DEVNULL, capture_output=True,
-                                            text=True, timeout=20)
+                    result = run_child(['cmd', '/c', str(target)], timeout=20)
                     self.assertEqual(result.returncode, 1, result.stdout)
                     self.assertIn('This is not a complete Strident folder: ' + companion,
                                   result.stdout)
