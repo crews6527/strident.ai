@@ -135,11 +135,12 @@ The automated suite runs from the package folder:
 ```
 
 `run_suite.py` runs the same discovery as `python -m unittest discover -s tests -v` and
-watches it: a test that has not finished for five minutes prints its name and the stack
-of every thread, and again five minutes later, so a suite that hangs in CI names the test
-instead of ending silently at the job timeout. `--hang-seconds` sets that limit, `-s` and
-`-p` choose another folder or pattern, and `-q` shortens the report. The plain
-`discover` command still runs the same tests, without the watchdog.
+times each test: one that is still running five minutes later prints `Timeout` and the
+stack of every thread, again five minutes later if it stays stuck, so a suite that hangs
+in CI shows the test and where it stopped instead of ending silently at the job timeout.
+The five minutes are counted per test, so a genuinely slow suite reports nothing.
+`--hang-seconds` sets that limit, and `-s` and `-p` choose another folder or pattern. The
+plain `discover` command still runs the same tests, without the watchdog.
 
 A clone can refuse a stale manifest before the commit exists:
 
