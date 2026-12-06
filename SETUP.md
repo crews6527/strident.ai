@@ -124,7 +124,7 @@ embedded credentials is rejected when settings are loaded or saved (see [CONFIG.
 | `Recover-Strident.cmd` | Rebuilds a broken `.venv` in this folder. Refuses while this copy is running. |
 | `Sign-Release.ps1` | Signs `SHA256SUMS.txt` into `SHA256SUMS.sig` with the owner's private key, or verifies it with `-Verify`. `-CreateKey` makes the key once and writes the public `release_key.json`, and signs nothing: run `git add release_key.json` and `Verify-Manifest.cmd --write`, then the script without `-CreateKey`. |
 | `Enable-Commit-Check.cmd` | Points this clone at `.githooks/pre-commit`, so `check_commit_manifest.py` compares the files staged for a commit with `SHA256SUMS.txt` and its signature and refuses the commit when they disagree, naming the file and the two commands that fix it. It reads the index rather than the working tree, so a file staged and then edited again is still caught. It lives in a dot folder, so the hook is not part of the shipped package. `git config --local --unset core.hooksPath` removes it; `git commit --no-verify` skips it for one commit, and CI checks the pushed tree either way. |
-| `Tag-Strident-Release.ps1` | Creates and pushes the annotated release tag at the newest commit that reports the version and carries a matching release signature, or, before a key ships, the commit that set the version. Once the checkout ships `release_key.json` it stops and names the commit when no commit for the version verifies, rather than tag an unsigned commit; the signature result is recorded in the tag message, and `-DryRun` and `-VerifySignature` tag nothing. |
+| `Tag-Strident-Release.ps1` | Creates and pushes the annotated release tag at the newest commit that reports the version and carries a matching release signature, or, before a key ships, the commit that set the version. Once the checkout ships `release_key.json` it stops and names the commit when no commit for the version verifies, rather than tag an unsigned commit; the signature result is recorded in the tag message, and `-DryRun` and `-VerifySignature` tag nothing. It also builds `dist\strident-ai-<version>.zip` from that commit with `git archive`, writes the SHA-256 beside it as `.sha256`, and puts both in the tag message, so the tag records the exact archive a customer downloads. `SHA256SUMS.txt` covers the source tree, not that download; `-ArchiveDir` moves the output. |
 | `tests\tag_signature_smoke.ps1` | Shows the tag script refusing an unsigned or stale manifest. Builds a scratch repository; creates no tag and pushes nothing. |
 | `Apply-Strident-Update.cmd` | Updates an installed copy from a separately extracted package, with backup and rollback. Offers to close a Strident that is still open from that folder. After the copy it checks the dependency pins, `guard_strident.py --integrity`, that `main` and the agent modules import headlessly, and one direct command against temporary data; the full suite runs in the installer and CI. Removes source files the new manifest no longer lists; the backup holds them. A rollback also reinstalls the dependency versions the installation had before the update. |
 
@@ -135,12 +135,22 @@ The automated suite runs from the package folder:
 ```
 
 `run_suite.py` runs the same discovery as `python -m unittest discover -s tests -v` and
-times each test: one that is still running five minutes later prints `Timeout` and the
-stack of every thread, again five minutes later if it stays stuck, so a suite that hangs
-in CI shows the test and where it stopped instead of ending silently at the job timeout.
-The five minutes are counted per test, so a genuinely slow suite reports nothing.
-`--hang-seconds` sets that limit, and `-s` and `-p` choose another folder or pattern. The
-plain `discover` command still runs the same tests, without the watchdog.
+restarts its timer each time a test ends: whatever is still running five minutes later
+prints `Timeout` and the stack of every thread, again five minutes later if it stays
+stuck, so a suite that hangs in CI shows where it stopped instead of ending silently at
+the job timeout. Restarting per test rather than timing the whole run means a genuinely
+slow suite reports nothing, and it keeps the class and module fixtures (`setUpClass`,
+`setUpModule`) inside the timed window, where no test is running to be named.
+`--hang-seconds` sets that limit, and `-s` and `-p` choose another folder or pattern. A run
+that discovers no tests exits non-zero and says which folder and pattern found nothing,
+so a renamed folder cannot pass as a clean run.
+
+Every run ends by naming the tests it skipped and why. `--expect-skips` takes the ids the
+platform is allowed to skip: a new skip, or one of those starting to run, fails the run
+with both sides named, so a platform path that quietly loses its coverage cannot hide in
+an `OK (skipped=3)` line. The verify workflow passes the list for each operating system.
+The plain `discover` command still runs the same tests, without the watchdog or the skip
+check.
 
 A clone can refuse a stale manifest before the commit exists:
 

@@ -14,9 +14,18 @@
          commit on the branch tip does not have to be passed by hand, and the commit
          that only set the version is not chosen once a release key exists;
       3. refuses to tag a commit whose pcs_agent/__init__.py reports a different version;
-      4. creates the annotated tag vX.Y.Z at that commit only when it is missing;
-      5. pushes just that tag ref to the remote; and
-      6. confirms with git ls-remote that the remote reports the tag on that commit.
+      4. builds the release archive (dist\strident-ai-X.Y.Z.zip, a git archive of that
+         commit) and writes its SHA-256 beside it, so the hash can be handed to a
+         customer with the download;
+      5. creates the annotated tag vX.Y.Z at that commit only when it is missing, with
+         the archive name and SHA-256 in the tag message, which is the release note
+         that travels with the tag;
+      6. pushes just that tag ref to the remote; and
+      7. confirms with git ls-remote that the remote reports the tag on that commit.
+
+    SHA256SUMS.txt covers the tracked source files of the commit. The archive hash covers
+    the bytes a customer downloads, installer included, which is a different claim: a
+    manifest that verifies says nothing about a truncated or repacked ZIP.
 
     A commit carrying release_key.json must also carry a matching SHA256SUMS.sig, or the
     script refuses to tag it. The signature result is recorded in the annotated tag message.
@@ -39,6 +48,11 @@
     of the current version: the commit an existing vX.Y.Z tag already points at,
     otherwise the newest commit that reports the version and carries a matching
     release signature, or, before a release key ships, the commit that set __version__.
+
+.PARAMETER ArchiveDir
+    Folder, relative to this checkout unless absolute, that receives the release archive
+    and its .sha256 file. Defaults to dist. A dry run builds the archive under the
+    temporary folder and deletes it.
 
 .PARAMETER Remote
     Git remote that receives the tag. Defaults to origin.
@@ -71,6 +85,7 @@
 param(
     [string]$Version = '',
     [string]$Commit = '',
+    [string]$ArchiveDir = 'dist',
     [string]$Remote = 'origin',
     [switch]$DryRun,
     [switch]$VerifySignature
@@ -243,6 +258,22 @@ function Get-CommitSignatureState {
     return [pscustomobject]@{ Kind = 'invalid'; Text = $text }
 }
 
+function New-ReleaseArchive {
+    # The archive a customer unzips, built from the release commit and hashed, so the tag
+    # records the exact download rather than only the source tree the manifest covers.
+    param([string]$Sha, [string]$Version, [string]$Folder)
+    if (-not (Test-Path -LiteralPath $Folder)) { New-Item -ItemType Directory -Path $Folder | Out-Null }
+    $name = 'strident-ai-' + $Version + '.zip'
+    $path = Join-Path $Folder $name
+    & git archive --format=zip ('--prefix=strident-ai-' + $Version + '/') -o $path $Sha
+    if ($LASTEXITCODE -ne 0 -or -not (Test-Path -LiteralPath $path)) {
+        throw "Could not build the release archive from commit $Sha."
+    }
+    $hash = (Get-FileHash -LiteralPath $path -Algorithm SHA256).Hash.ToLowerInvariant()
+    [System.IO.File]::WriteAllText($path + '.sha256', $hash + '  ' + $name + "`n")
+    return [pscustomobject]@{ Name = $name; Path = $path; Sha256 = $hash }
+}
+
 function Test-CheckoutShipsKey {
     # Whether the checkout being tagged from ships release_key.json. `git ls-tree` exits 0
     # with no output when the path is absent, while `git cat-file -e` writes a fatal line on
@@ -311,6 +342,16 @@ try {
         return
     }
 
+    # A dry run hashes the archive the release would publish but keeps nothing.
+    $archiveFolder = if ($DryRun) {
+        Join-Path ([System.IO.Path]::GetTempPath()) ('strident-archive-' + [guid]::NewGuid().ToString('N'))
+    } else {
+        Join-Path $RepoRoot $ArchiveDir
+    }
+    $archive = New-ReleaseArchive $sha $Version $archiveFolder
+    Write-Host ('Package: ' + $archive.Name)
+    Write-Host ('SHA256: ' + $archive.Sha256)
+
     if ($DryRun) {
         & git rev-parse -q --verify "refs/tags/$tag" 2>$null | Out-Null
         if ($LASTEXITCODE -eq 0) {
@@ -322,6 +363,14 @@ try {
         } else {
             Write-Host "Dry run: would create annotated tag $tag at $sha and push refs/tags/$tag to $Remote."
         }
+        Write-Host ('Dry run: would write ' + (Join-Path $ArchiveDir $archive.Name) + ' and record its SHA256 in the tag message.')
+        # A scanner can hold the fresh ZIP for a moment; a leftover temp file is not a
+        # reason to report the dry run as failed.
+        try {
+            Remove-Item -LiteralPath $archiveFolder -Recurse -Force -ErrorAction Stop
+        } catch {
+            Write-Host ('Kept the dry-run archive at ' + $archiveFolder + ': ' + $_.Exception.Message)
+        }
         Write-Host "DRY RUN OK: $Version resolves to $sha. No tag was created and nothing was pushed." -ForegroundColor Green
         $global:LASTEXITCODE = 0
         return
@@ -329,7 +378,10 @@ try {
 
     & git rev-parse -q --verify "refs/tags/$tag" 2>$null | Out-Null
     if ($LASTEXITCODE -ne 0) {
-        $message = "Strident.AI $Version" + [Environment]::NewLine + [Environment]::NewLine + $signature
+        $message = "Strident.AI $Version" + [Environment]::NewLine + [Environment]::NewLine + $signature +
+            [Environment]::NewLine + [Environment]::NewLine +
+            ('Package: ' + $archive.Name + ' (git archive of ' + $sha + ')') +
+            [Environment]::NewLine + ('SHA256: ' + $archive.Sha256)
         & git tag -a $tag $sha -m $message
         if ($LASTEXITCODE -ne 0) { throw "Could not create tag $tag." }
         Write-Host "Created annotated tag $tag at $sha."
@@ -354,7 +406,8 @@ try {
         if ($remoteSha -ne $sha) { throw "$Remote has $tag at $remoteSha, expected $sha." }
     }
 
-    Write-Host "OK: $Remote has $tag on $sha (Strident.AI $Version)." -ForegroundColor Green
+    Write-Host ("OK: $Remote has $tag on $sha (Strident.AI $Version).")
+    Write-Host ('Archive: ' + $archive.Path + '  SHA256: ' + $archive.Sha256) -ForegroundColor Green
 } catch {
     Write-Host ("STOPPED: " + $_.Exception.Message) -ForegroundColor Red
     exit 1

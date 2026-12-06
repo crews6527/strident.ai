@@ -23,6 +23,7 @@ backups/
 Coding/
 
 # Downloaded archives, executables and generated diagnostics
+dist/
 *.zip
 *.exe
 *.log

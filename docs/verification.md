@@ -12,6 +12,24 @@ tree.
 
 ## What changed in this release
 
+- (3.3.44) The release tag now records the download, not only the source tree.
+  `Tag-Strident-Release.ps1` builds `dist/strident-ai-<version>.zip` with `git archive` from the
+  release commit, writes its SHA-256 beside it as `<name>.sha256`, and puts `Package:` and
+  `SHA256:` lines in the annotated tag message, so the release note that travels with the tag
+  names the exact bytes a customer unzips. `SHA256SUMS.txt` covers the tracked source files and
+  cannot make that claim: a manifest that verifies says nothing about a truncated or repacked
+  ZIP, and the installer a customer double-clicks lives inside the archive. `-ArchiveDir` moves
+  the output, `-DryRun` builds the archive under the temporary folder, prints the hash and
+  deletes it, and `-VerifySignature` builds nothing. Measured with `-DryRun` on this tree: it
+  resolved `v3.3.44` to commit 8b86ca7 and printed `Package: strident-ai-3.3.44.zip` and
+  `SHA256: c016361fb5078996f75c2b315318749cd7b9e1069da144a178f7efc69b0ec73e`, then `DRY RUN OK`,
+  with the signature verified by key `strident-release-1`. Held by
+  `tests.test_release_tag_flow.FetchedReleaseCommitTests.test_fetch_retry_in_an_installed_copy_finds_the_new_release_commit`,
+  which tags a scratch repository and then checks the archive on disk, its `.sha256` sidecar, the
+  digest inside the pushed tag message, and the file list inside the ZIP. The archive is built and
+  hashed, not uploaded: publishing it as a release asset is still a manual step, so a customer
+  downloading GitHub's source ZIP will not match this hash.
+
 - (3.3.44) A request to optimize this computer is answered from measurements, not the model.
   `direct_command` recognises `help optimize this device so you are able to function better`,
   `optimize my PC`, `make this computer faster`, `help this device run better` and `Make Strident run

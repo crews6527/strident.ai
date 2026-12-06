@@ -63,7 +63,25 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, windows-latest, macos-15-intel]
+        # expected_skips is the set of tests this OS is allowed to skip. run_suite.py fails
+        # when the set drifts either way, so a platform path silently losing its coverage
+        # shows up as a failed job with the test named, not as one more skip in an OK run.
+        include:
+          - os: ubuntu-latest
+            expected_skips: >-
+              test_launcher_wrappers.LauncherWrapperTests.test_wrapper_extracted_alone_says_to_extract_the_zip,
+              test_live_model.LiveModelTests.test_text_answer_and_direct_action,
+              test_release_tag_flow.FetchedReleaseCommitTests.test_fetch_retry_in_an_installed_copy_finds_the_new_release_commit
+          - os: windows-latest
+            expected_skips: >-
+              test_build_notice.BuildNoticeTests.test_same_folder_through_a_symlinked_alias_is_silent,
+              test_live_model.LiveModelTests.test_text_answer_and_direct_action,
+              test_mac_launcher.MacLauncherTests.test_desktop_symlink_uses_installation_with_spaces
+          - os: macos-15-intel
+            expected_skips: >-
+              test_launcher_wrappers.LauncherWrapperTests.test_wrapper_extracted_alone_says_to_extract_the_zip,
+              test_live_model.LiveModelTests.test_text_answer_and_direct_action,
+              test_release_tag_flow.FetchedReleaseCommitTests.test_fetch_retry_in_an_installed_copy_finds_the_new_release_commit
     runs-on: ${{ matrix.os }}
     env:
       QT_QPA_PLATFORM: offscreen
@@ -92,7 +110,7 @@ jobs:
           # The entrypoint test opens a native window where the runner provides one; the rest
           # of the suite stays offscreen. Windows-only failures are caught here, not at install.
           STRIDENT_TEST_QT_PLATFORM: "${{ runner.os == 'Windows' && 'windows' || 'offscreen' }}"
-        run: python run_suite.py
+        run: python run_suite.py --expect-skips "${{ matrix.expected_skips }}"
       - name: Exercise Mac installer and native desktop window
         if: runner.os == 'macOS'
         env:

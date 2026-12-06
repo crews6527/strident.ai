@@ -1,7 +1,9 @@
+import hashlib
 import shutil
 import sys
 import tempfile
 import unittest
+import zipfile
 from pathlib import Path
 
 from child_env import run_child
@@ -66,6 +68,20 @@ class FetchedReleaseCommitTests(unittest.TestCase):
             self.assertIn('Pushed v3.3.31', output)
             self.assertIn(release, output)
             self.assertEqual(git(root, '--git-dir', str(remote), 'rev-parse', 'v3.3.31^{commit}'), release)
+
+            # The archive is the download, so the tag has to name its bytes, not just the
+            # source tree the manifest covers.
+            archive = installed / 'dist' / 'strident-ai-3.3.31.zip'
+            self.assertTrue(archive.is_file(), output)
+            digest = hashlib.sha256(archive.read_bytes()).hexdigest()
+            self.assertIn('SHA256: ' + digest, output)
+            self.assertEqual(archive.with_name(archive.name + '.sha256').read_text(encoding='utf-8'),
+                             digest + '  strident-ai-3.3.31.zip\n')
+            tag_message = git(root, '--git-dir', str(remote), 'cat-file', 'tag', 'v3.3.31')
+            self.assertIn('Package: strident-ai-3.3.31.zip', tag_message)
+            self.assertIn('SHA256: ' + digest, tag_message)
+            with zipfile.ZipFile(archive) as package:
+                self.assertIn('strident-ai-3.3.31/pcs_agent/__init__.py', package.namelist())
 
 
 if __name__ == '__main__':
