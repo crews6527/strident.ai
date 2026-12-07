@@ -15,17 +15,25 @@
          that only set the version is not chosen once a release key exists;
       3. refuses to tag a commit whose pcs_agent/__init__.py reports a different version;
       4. builds the release archive (dist\strident-ai-X.Y.Z.zip, a git archive of that
-         commit) and writes its SHA-256 beside it, so the hash can be handed to a
-         customer with the download;
-      5. creates the annotated tag vX.Y.Z at that commit only when it is missing, with
+         commit) and hashes it;
+      5. refuses to tag when the download could not follow: gh must be on PATH and the
+         remote must name a github.com repository, unless -RepoSlug says which one;
+      6. creates the annotated tag vX.Y.Z at that commit only when it is missing, with
          the archive name and SHA-256 in the tag message, which is the release note
          that travels with the tag;
-      6. pushes just that tag ref to the remote; and
-      7. confirms with git ls-remote that the remote reports the tag on that commit.
+      7. pushes just that tag ref to the remote;
+      8. confirms with git ls-remote that the remote reports the tag on that commit; and
+      9. publishes the archive as the GitHub release asset for that tag, with the hash in
+         the release notes, then reads the release back from the API and compares the
+         asset GitHub reports with this file - so the customer-facing download is the
+         archive the tag hashes. A re-run uploads nothing when it already matches.
 
     SHA256SUMS.txt covers the tracked source files of the commit. The archive hash covers
     the bytes a customer downloads, installer included, which is a different claim: a
-    manifest that verifies says nothing about a truncated or repacked ZIP.
+    manifest that verifies says nothing about a truncated or repacked ZIP. GitHub's
+    "Source code" ZIPs are generated from the repository on demand, so they are not this
+    file and do not hash to the same value; the install instructions send customers to
+    the release asset for that reason.
 
     A commit carrying release_key.json must also carry a matching SHA256SUMS.sig, or the
     script refuses to tag it. The signature result is recorded in the annotated tag message.
@@ -38,7 +46,9 @@
     Re-running is safe. An existing local tag is accepted only when it already points
     at the release commit, and a tag already published at that commit is not pushed
     again. A tag that points somewhere else stops the script instead of being moved.
-    The script does not create a GitHub release page and does not move any branch.
+    The script creates the GitHub release for the tag when it does not exist yet, adds the
+    archive to an existing one that lacks it, and never replaces an asset that is already
+    published with different bytes. It does not move any branch.
 
 .PARAMETER Version
     Release version such as 3.3.9. Defaults to pcs_agent.__version__.
@@ -50,18 +60,22 @@
     release signature, or, before a release key ships, the commit that set __version__.
 
 .PARAMETER ArchiveDir
-    Folder, relative to this checkout unless absolute, that receives the release archive
-    and its .sha256 file. Defaults to dist. A dry run builds the archive under the
-    temporary folder and deletes it.
+    Folder, relative to this checkout, that receives the release archive. Defaults to
+    dist. A dry run builds the archive under the temporary folder and deletes it.
+
+.PARAMETER RepoSlug
+    GitHub repository, owner/repo, that receives the release asset. Defaults to the
+    github.com repository the remote URL names; a remote that is not on github.com stops
+    the script before it tags, unless this is passed.
 
 .PARAMETER Remote
     Git remote that receives the tag. Defaults to origin.
 
 .PARAMETER DryRun
     Resolves the version and the release commit, checks that the commit reports that
-    version, and prints what would happen, but creates no tag, pushes nothing, and
-    reads no remote refs. Use it to prove the no-argument commit resolution works
-    without publishing a release tag.
+    version, builds and hashes the archive, and prints the download URL it would publish,
+    but creates no tag, pushes nothing, uploads nothing, and reads no remote refs. Use it
+    to prove the no-argument commit resolution works without publishing a release.
 
 .PARAMETER VerifySignature
     Check the release signature of the resolved commit and exit 0 or 1 without creating
@@ -86,6 +100,7 @@ param(
     [string]$Version = '',
     [string]$Commit = '',
     [string]$ArchiveDir = 'dist',
+    [string]$RepoSlug = '',
     [string]$Remote = 'origin',
     [switch]$DryRun,
     [switch]$VerifySignature
@@ -262,16 +277,140 @@ function New-ReleaseArchive {
     # The archive a customer unzips, built from the release commit and hashed, so the tag
     # records the exact download rather than only the source tree the manifest covers.
     param([string]$Sha, [string]$Version, [string]$Folder)
-    if (-not (Test-Path -LiteralPath $Folder)) { New-Item -ItemType Directory -Path $Folder | Out-Null }
+    New-Item -ItemType Directory -Path $Folder -Force | Out-Null
     $name = 'strident-ai-' + $Version + '.zip'
     $path = Join-Path $Folder $name
     & git archive --format=zip ('--prefix=strident-ai-' + $Version + '/') -o $path $Sha
-    if ($LASTEXITCODE -ne 0 -or -not (Test-Path -LiteralPath $path)) {
-        throw "Could not build the release archive from commit $Sha."
-    }
+    if ($LASTEXITCODE -ne 0) { throw "Could not build the release archive from commit $Sha." }
     $hash = (Get-FileHash -LiteralPath $path -Algorithm SHA256).Hash.ToLowerInvariant()
-    [System.IO.File]::WriteAllText($path + '.sha256', $hash + '  ' + $name + "`n")
     return [pscustomobject]@{ Name = $name; Path = $path; Sha256 = $hash }
+}
+
+function Get-RemoteUrl {
+    param([string]$Name)
+    $url = @(& git remote get-url $Name 2>$null)
+    if ($LASTEXITCODE -ne 0 -or $url.Count -eq 0) { return $null }
+    return ([string]$url[0]).Trim()
+}
+
+function Get-RepoSlugFromRemote {
+    # https://github.com/owner/repo.git, git@github.com:owner/repo.git and
+    # ssh://git@github.com/owner/repo name the same repository. A local path or a mirror
+    # returns nothing, so the script never publishes to a repository it had to guess.
+    param([string]$Url)
+    if (-not $Url) { return $null }
+    $match = [regex]::Match($Url, '^(?:https?://|ssh://git@|git@)github\.com[/:]([^/]+)/([^/]+?)(?:\.git)?/?$')
+    if (-not $match.Success) { return $null }
+    return ($match.Groups[1].Value + '/' + $match.Groups[2].Value)
+}
+
+function Get-DownloadUrl {
+    param([string]$Slug, [string]$Tag, [string]$Name)
+    return ('https://github.com/' + $Slug + '/releases/download/' + $Tag + '/' + $Name)
+}
+
+function Get-ReleaseInfo {
+    # The release for a tag, or $null when GitHub says there is none. Any other failure is
+    # thrown: a release that cannot be read is not a reason to create a second one.
+    param([string]$Slug, [string]$Tag)
+    $output = @(& gh api ('repos/' + $Slug + '/releases/tags/' + $Tag) 2>&1)
+    if ($LASTEXITCODE -ne 0) {
+        $text = ($output | Out-String).Trim()
+        if ($text -match 'HTTP 404') { return $null }
+        throw ('Could not read release ' + $Tag + ' from ' + $Slug + ': ' + $text)
+    }
+    if ($output.Count -eq 0) { return $null }
+    return (($output | Out-String) | ConvertFrom-Json)
+}
+
+function Test-ReleaseAsset {
+    # Whether the asset GitHub reports is the file this run hashed. GitHub reports a sha256
+    # digest for an uploaded asset; when it does not, the byte count is all there is to
+    # compare, and the caller says that rather than implying the digest matched.
+    param($Asset, $Archive)
+    $localBytes = (Get-Item -LiteralPath $Archive.Path).Length
+    if ($null -eq $Asset.size -or [long]$Asset.size -ne [long]$localBytes) {
+        return [pscustomobject]@{ Ok = $false; Text = ('GitHub reports ' + $Asset.name + ' as ' + $Asset.size + ' bytes, but ' + $Archive.Name + ' is ' + $localBytes + ' bytes.') }
+    }
+    $digest = [string]$Asset.digest
+    if ($digest) {
+        if ($digest -ne ('sha256:' + $Archive.Sha256)) {
+            return [pscustomobject]@{ Ok = $false; Text = ('GitHub reports ' + $Asset.name + ' with digest ' + $digest + ', but ' + $Archive.Name + ' hashes to sha256:' + $Archive.Sha256 + '.') }
+        }
+        return [pscustomobject]@{ Ok = $true; Text = ($Asset.name + ' matches sha256:' + $Archive.Sha256) }
+    }
+    return [pscustomobject]@{ Ok = $true; Text = ($Asset.name + ' is ' + $localBytes + ' bytes; GitHub reported no digest, so only the bytes were compared') }
+}
+
+function New-ReleaseNotes {
+    param([string]$Version, $Archive, [string]$Tag)
+    $lines = @(
+        ('Strident.AI ' + $Version + ' desktop release.'),
+        '',
+        ('Download: ' + $Archive.Name),
+        ('SHA-256: ' + $Archive.Sha256),
+        '',
+        'This archive is the release. GitHub''s "Source code" ZIPs are generated from the',
+        'repository on demand and are not this file, so their bytes and hash differ.',
+        '',
+        'Check the download before extracting, in PowerShell:',
+        ('  Get-FileHash ./' + $Archive.Name + ' -Algorithm SHA256'),
+        'or on macOS:',
+        ('  shasum -a 256 ' + $Archive.Name),
+        '',
+        'Then extract the whole archive and follow START-HERE.txt: Install-Strident.cmd,',
+        'then Launch-Strident.cmd. Keep the previous installation until the new copy',
+        'passes live use. Installation and acceptance: docs/desktop-recovery.md.',
+        '',
+        ('The tag message for ' + $Tag + ' records the same hash. SHA256SUMS.txt inside the'),
+        'archive covers its files and release_key.json verifies it; neither authenticates',
+        'the ZIP itself, so compare the hash above.'
+    )
+    return ($lines -join [Environment]::NewLine) + [Environment]::NewLine
+}
+
+function Publish-ReleaseDownload {
+    # Make the archive the release's download, then read it back. An asset that is already
+    # there is compared, never replaced: a published download that changed under a customer
+    # or a mirror is worse than a stopped release.
+    param($Archive, [string]$Tag, [string]$Version, [string]$Slug)
+    $release = Get-ReleaseInfo $Slug $Tag
+    $asset = $null
+    if ($release) {
+        $asset = @($release.assets) | Where-Object { $_.name -eq $Archive.Name } | Select-Object -First 1
+    }
+
+    if ($asset) {
+        $state = Test-ReleaseAsset $asset $Archive
+        if (-not $state.Ok) {
+            throw ($state.Text + ' Nothing was uploaded: the release already publishes a different ' + $Archive.Name + '. Delete that asset, or publish this build under a new version.')
+        }
+        Write-Host ('Release ' + $Tag + ' already publishes ' + $Archive.Name + ' (' + $state.Text + '); nothing was uploaded.')
+    } elseif ($release) {
+        Write-Host ('Release ' + $Tag + ' exists without ' + $Archive.Name + '; uploading it...')
+        & gh release upload $Tag $Archive.Path --repo $Slug
+        if ($LASTEXITCODE -ne 0) { throw ('gh release upload failed for ' + $Archive.Name + '. The tag is pushed; run this script again to retry the upload.') }
+    } else {
+        $notesPath = Join-Path ([IO.Path]::GetTempPath()) ('strident-release-notes-' + [guid]::NewGuid().ToString('N') + '.md')
+        [IO.File]::WriteAllText($notesPath, (New-ReleaseNotes $Version $Archive $Tag))
+        try {
+            & gh release create $Tag $Archive.Path --repo $Slug --title ('Strident.AI ' + $Version) --notes-file $notesPath
+            if ($LASTEXITCODE -ne 0) { throw ('gh release create failed for ' + $Tag + '. The tag is pushed; run this script again to retry publishing ' + $Archive.Name + '.') }
+        } finally {
+            try { Remove-Item -LiteralPath $notesPath -Force -ErrorAction Stop } catch { }
+        }
+    }
+
+    # GitHub is the record of what the download is, so the check is what it reports now.
+    $release = Get-ReleaseInfo $Slug $Tag
+    if (-not $release) { throw ('GitHub does not list release ' + $Tag + ' in ' + $Slug + ' after publishing ' + $Archive.Name + '.') }
+    $asset = @($release.assets) | Where-Object { $_.name -eq $Archive.Name } | Select-Object -First 1
+    if (-not $asset) { throw ('Release ' + $Tag + ' in ' + $Slug + ' does not hold ' + $Archive.Name + ' after publishing it.') }
+    $state = Test-ReleaseAsset $asset $Archive
+    if (-not $state.Ok) { throw ($state.Text + ' The published download does not match this build.') }
+    Write-Host ('GitHub reports ' + $state.Text + '.')
+    if ($asset.browser_download_url) { return [string]$asset.browser_download_url }
+    return (Get-DownloadUrl $Slug $Tag $Archive.Name)
 }
 
 function Test-CheckoutShipsKey {
@@ -296,6 +435,7 @@ try {
         $Version = $found.Matches[0].Groups[1].Value
     }
     if ($Version -notmatch '^[0-9]+\.[0-9]+\.[0-9]+$') { throw "Not a release version: '$Version'." }
+    if ($RepoSlug -and $RepoSlug -notmatch '^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$') { throw "Not an owner/repo slug: '$RepoSlug'." }
     $tag = 'v' + $Version
 
     if ($Commit) {
@@ -351,6 +491,8 @@ try {
     $archive = New-ReleaseArchive $sha $Version $archiveFolder
     Write-Host ('Package: ' + $archive.Name)
     Write-Host ('SHA256: ' + $archive.Sha256)
+    $slug = $RepoSlug
+    if (-not $slug) { $slug = Get-RepoSlugFromRemote (Get-RemoteUrl $Remote) }
 
     if ($DryRun) {
         & git rev-parse -q --verify "refs/tags/$tag" 2>$null | Out-Null
@@ -364,6 +506,11 @@ try {
             Write-Host "Dry run: would create annotated tag $tag at $sha and push refs/tags/$tag to $Remote."
         }
         Write-Host ('Dry run: would write ' + (Join-Path $ArchiveDir $archive.Name) + ' and record its SHA256 in the tag message.')
+        if ($slug) {
+            Write-Host ('Dry run: would publish it as the release asset for ' + $tag + ' in ' + $slug + ', downloaded from ' + (Get-DownloadUrl $slug $tag $archive.Name))
+        } else {
+            Write-Host 'Dry run: the remote is not a github.com repository, so a real run would stop before tagging; pass -RepoSlug owner/repo.'
+        }
         # A scanner can hold the fresh ZIP for a moment; a leftover temp file is not a
         # reason to report the dry run as failed.
         try {
@@ -374,6 +521,14 @@ try {
         Write-Host "DRY RUN OK: $Version resolves to $sha. No tag was created and nothing was pushed." -ForegroundColor Green
         $global:LASTEXITCODE = 0
         return
+    }
+
+    # The tag names a download, so do not publish it when that download cannot follow.
+    if (-not (Get-Command gh -ErrorAction SilentlyContinue)) {
+        throw ('gh (GitHub CLI) is not installed or not on PATH, so the download ' + $tag + ' names could not be published. Install it and run gh auth login, or push the tag by hand if this release needs no GitHub download.')
+    }
+    if (-not $slug) {
+        throw ('Remote ' + $Remote + ' is not a github.com repository, so there is nowhere to publish ' + $archive.Name + '. Pass -RepoSlug owner/repo, or push the tag by hand if this release needs no GitHub download.')
     }
 
     & git rev-parse -q --verify "refs/tags/$tag" 2>$null | Out-Null
@@ -406,8 +561,12 @@ try {
         if ($remoteSha -ne $sha) { throw "$Remote has $tag at $remoteSha, expected $sha." }
     }
 
+    Write-Host ('Publishing ' + $archive.Name + ' as the download for ' + $tag + ' in ' + $slug + '...')
+    $downloadUrl = Publish-ReleaseDownload $archive $tag $Version $slug
+
     Write-Host ("OK: $Remote has $tag on $sha (Strident.AI $Version).")
-    Write-Host ('Archive: ' + $archive.Path + '  SHA256: ' + $archive.Sha256) -ForegroundColor Green
+    Write-Host ('Download: ' + $downloadUrl) -ForegroundColor Green
+    Write-Host ('SHA256: ' + $archive.Sha256 + '  (local archive: ' + $archive.Path + ')') -ForegroundColor Green
 } catch {
     Write-Host ("STOPPED: " + $_.Exception.Message) -ForegroundColor Red
     exit 1

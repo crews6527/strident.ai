@@ -16,9 +16,10 @@ run is what keeps a suite that is merely slow from reporting a false hang, and i
 times the gaps between tests, so a class or module fixture (setUpClass, setUpModule) that
 blocks is dumped too. Discovery is armed the same way, so a module that hangs while it is
 being imported is shown as well, and a discovery that finds nothing exits non-zero instead
-of reporting an empty run as a pass. The run ends by naming every skip and its reason, and
---expect-skips takes the ids this platform should skip, so a platform path that quietly
-loses its coverage fails the run instead of showing up as one more 'skipped' in an OK line.
+of reporting an empty run as a pass. --expect-skips takes the ids this platform should
+skip, so a platform path that quietly loses its coverage fails the run instead of showing
+up as one more 'skipped' in an OK line; the runner's own per-test lines already name each
+skip and its reason, so they are not listed twice.
 """
 from __future__ import annotations
 
@@ -38,30 +39,22 @@ class WatchedResult(unittest.TextTestResult):
         super().__init__(*arguments, **options)
         self.hang_seconds = hang_seconds
 
-    def reset_timer(self):
-        faulthandler.dump_traceback_later(self.hang_seconds, repeat=True)
-
     def startTest(self, test):
         super().startTest(test)
-        self.reset_timer()
+        faulthandler.dump_traceback_later(self.hang_seconds, repeat=True)
 
     def stopTest(self, test):
         super().stopTest(test)
         # What runs next may be setUpClass, tearDownClass, setUpModule or tearDownModule,
-        # where no test is running to be named; give each its own full window instead of
-        # cancelling the timer and leaving the stall unseen.
-        self.reset_timer()
+        # where no test is running to be named; re-arm for it instead of cancelling the
+        # timer and leaving that stall unseen.
+        faulthandler.dump_traceback_later(self.hang_seconds, repeat=True)
 
 
-def skip_summary(result):
-    """The skips this run reported, as (test id, reason) pairs in test-id order."""
-    return sorted((str(test.id()), str(reason)) for test, reason in result.skipped)
-
-
-def skip_drift(skips, expected):
-    """Skips that should not have happened, and expected skips that ran instead."""
-    found = {test_id for test_id, _ in skips}
-    wanted = {name.strip() for name in (expected or '').split(',') if name.strip()}
+def skip_drift(result, expected):
+    """Skips that were not expected, and expected skips that ran instead."""
+    found = {str(test.id()) for test, _ in result.skipped}
+    wanted = {name.strip() for name in expected.split(',') if name.strip()}
     return sorted(found - wanted), sorted(wanted - found)
 
 
@@ -90,11 +83,6 @@ def main(argv=None):
     result = unittest.TextTestRunner(
         verbosity=2, resultclass=partial(WatchedResult,
                                          hang_seconds=options.hang_seconds)).run(suite)
-    skips = skip_summary(result)
-    if skips:
-        print('Skipped %d test(s):' % len(skips), file=sys.stderr)
-        for test_id, reason in skips:
-            print('  %s: %s' % (test_id, reason), file=sys.stderr)
     if result.testsRun == 0:
         # An empty suite is vacuously successful, so a renamed folder or a mistyped
         # pattern would otherwise print OK and turn CI green with nothing run at all.
@@ -103,7 +91,7 @@ def main(argv=None):
               file=sys.stderr, flush=True)
         return 1
     if options.expect_skips is not None:
-        unexpected, restored = skip_drift(skips, options.expect_skips)
+        unexpected, restored = skip_drift(result, options.expect_skips)
         if unexpected or restored:
             print('The skips do not match --expect-skips:', file=sys.stderr, flush=True)
             for test_id in unexpected:

@@ -2,7 +2,9 @@
 
 This package addresses fragile launch and environment recovery. It does not establish that Akido caused an installed failure, and it cannot prevent an administrator or another program with your account's access from changing files.
 
-1. Download and extract this updated source package into a **new folder**, outside the old Strident folder. Keep the old folder as a backup. Do not extract into the Ollama installation, and do not copy an old `.venv` into the new folder.
+1. Download the release archive for this version from the GitHub Releases page, check its
+   SHA-256 against the hash in the release notes, and extract it into a **new folder**,
+   outside the old Strident folder. Keep the old folder as a backup. Do not extract into the Ollama installation, and do not copy an old `.venv` into the new folder.
 2. Close Strident normally. Run **Recover-Strident.cmd** in the new folder. It requires installed Python 3.12 and Internet access for pinned dependencies. It creates a dedicated `.venv`; if repairing that folder later, it preserves the old environment and restores it if preflight fails.
 3. Run **Launch-Strident.cmd in the new folder**. Existing desktop shortcuts still point to the previous installation until you run Create-Desktop-Shortcut.cmd here.
 4. Run `Help`, `System health`, then `List files`. These must finish without a model. Then select an exact installed Ollama model in Settings and run **Test writing model**. A working Ollama server alone is not a passing generation test.

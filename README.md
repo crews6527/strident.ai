@@ -277,7 +277,7 @@ Strident is a Windows desktop assistant for Prompt Copy Studio. It uses Python 3
 
 ## Install and launch
 
-1. Download or clone the repository into a folder on your Windows computer.
+1. Download the release archive for the version you want from the [Releases page](https://github.com/crews6527/strident.ai/releases) and keep the `.zip`. Extract the whole archive into a folder on your Windows computer, then, after step 2 installs Python 3.12, check the file before installing: in that folder run `Verify-Release-Download.cmd "<path to the .zip>" v<version>` (Mac: `bash Verify-Release-Download.command "<path to the .zip>" v<version>`). It compares the download with the SHA-256 in that release's tag, refuses a file that does not match and names both hashes, and reports a tag that carries no hash instead of assuming the file is good. Cloning the repository also works for development. GitHub's **Source code** ZIPs are generated from the repository on demand and are not the release archive, so their hash does not match the published one.
 2. Install Python 3.12, 64-bit, with the Windows `py` launcher.
 3. Run `Install-Strident.cmd`. It creates `.venv`, installs the pinned dependencies, runs application checks using temporary test data and creates a desktop shortcut.
 4. Open the **Strident.AI** desktop shortcut or run `Launch-Strident.cmd`.
@@ -309,11 +309,11 @@ The website address is configured in Settings. Page reports and listing exports 
 
 ## Personal data and backup
 
-The downloadable source ZIP backs up this application version. It does not contain your personal settings, memory, products, recordings or model weights, because those were not supplied as application source.
+The release archive backs up this application version. It does not contain your personal settings, memory, products, recordings or model weights, because those were not supplied as application source.
 
 Close Strident before copying `%LOCALAPPDATA%\PromptCopyStudioAgent` to your backup drive. That default folder contains `config.json` and `studio.sqlite3`, including saved memory, history, product records and drafts. If you changed the data directory in configuration, back up that directory instead. Also copy your configured workspace and actual product files, which remain at their selected paths.
 
-To restore on another Windows computer, extract the source ZIP and run `Install-Strident.cmd`. With Strident closed, restore your personal data to its configured location, restore the workspace/product files and adjust changed paths in Settings. Install Ollama and the selected model separately. Protect backups containing personal data or account connection keys.
+To restore on another Windows computer, extract the release archive and run `Install-Strident.cmd`. With Strident closed, restore your personal data to its configured location, restore the workspace/product files and adjust changed paths in Settings. Install Ollama and the selected model separately. Protect backups containing personal data or account connection keys.
 
 Do not commit configuration files, databases, account tokens, CurbSentry connection keys or customer files. A Gumroad token is held only for the current application session. CurbSentry and its recordings are separate from this repository. See [CurbSentry connection](docs/curbsentry.md).
 

@@ -10,6 +10,12 @@ Setup and Ollama: SETUP.md. Settings keys and config.json: CONFIG.md.
 Keep the previous installation until this one passes live use.
 Your personal settings and projects are not reset.
 
+Check the download before installing it: in this folder run
+  Verify-Release-Download.cmd <path to the downloaded .zip> v3.3.44
+(Mac: bash Verify-Release-Download.command <path to the .zip> v3.3.44). It compares the
+file with the SHA-256 in the release tag, exits 0 when they match, and otherwise prints both
+hashes and says not to install the file.
+
 This build handles Qt callback exceptions without aborting the window.
 An exception still means the affected action failed. Review its message.
 3.3.31: Install-Strident.cmd verifies the install on Windows instead of reporting
@@ -141,6 +147,9 @@ text contains words like "buy" or "download"; it no longer ends as "No action wa
 with the content unused.
 
 Releasing: run .\Tag-Strident-Release.ps1 -DryRun first, then .\Tag-Strident-Release.ps1.
--DryRun reports the commit it would tag without creating or pushing a tag.
+-DryRun reports the commit it would tag, the archive hash and the download URL, without
+creating or pushing a tag. The real run publishes dist\strident-ai-<version>.zip as that
+release's download and prints its URL; customers download that asset, not GitHub's Source
+code ZIP, because only the asset matches the SHA-256 in the release notes.
 
 Passing automated checks does not verify your installed Ollama model.

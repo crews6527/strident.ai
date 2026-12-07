@@ -10,14 +10,16 @@ completes a real Help task in the same window.
 
 ## Windows
 
-Extract the current repository into a new folder. Run Install-Strident.cmd,
+Download the release archive for this version from the GitHub Releases page, check its
+SHA-256 against the hash in the release notes, and extract the whole archive into a new
+folder. Run Install-Strident.cmd,
 then Launch-Strident.cmd. Create-Desktop-Shortcut.cmd points the desktop shortcut
 at this installation. Keep the prior folder until the new copy passes live use.
 Settings and projects remain in the existing user data folder.
 
 ## Mac
 
-Use Python 3.12. In Terminal, change into the extracted repository folder and run:
+Use Python 3.12. In Terminal, change into the extracted release folder and run:
 
 ```bash
 bash Install-Strident.command

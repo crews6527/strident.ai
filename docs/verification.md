@@ -12,9 +12,56 @@ tree.
 
 ## What changed in this release
 
+- (3.3.44) A download can be checked against its release tag before anyone installs it.
+  `verify_release_download.py`, wrapped as `Verify-Release-Download.cmd` and
+  `Verify-Release-Download.command`, takes the downloaded `.zip` and the tag, reads the `SHA256:`
+  line from that tag's annotated message - `git cat-file tag` in a checkout, otherwise `gh api`,
+  otherwise the public API - hashes the file and compares. Exit 0 matched, 1 refused, 2 could not
+  check. A mismatch prints the expected and actual hashes and says not to extract the file or run
+  anything from it, that a `SHA256SUMS.txt` inside the folder cannot settle it because it arrived
+  in the same download, to delete it and download the asset again from the release URL, and to
+  report both hashes if a fresh download still differs. A tag with no `SHA256:` line is reported
+  and nothing is assumed. Held by `tests.test_verify_release_download`, which builds a real
+  archive and a real annotated tag in a scratch repository: `Ran 5 tests in 19.1s ... OK` for the
+  accepted file, a repacked copy (an extra entry), a truncated copy (half the bytes), a tag
+  without the line, and a missing path. The GitHub path was run against this repository's own
+  `v3.3.44` tag object (`ac5a1fb8…`): `gh api` read it and the checker refused, correctly, because
+  that tag predates the archive step and carries no hash. This repository is private, so the
+  anonymous API answers 404 and the asset itself is only downloadable by a signed-in account;
+  which account delivers the download is a separate decision, not something this checker settles.
+
+- (3.3.44) The release's download is now the archive the tag hashes, not a source snapshot.
+  `Tag-Strident-Release.ps1` builds `dist/strident-ai-<version>.zip`, creates and pushes the tag,
+  then publishes that ZIP as the GitHub release asset for the tag (`gh release create`, or
+  `gh release upload` when the release already exists) with its SHA-256 in the release notes, and
+  reads the release back with `gh api` to compare what GitHub reports with this file: the size
+  always, and the `sha256:` digest when GitHub reports one. An asset already published with
+  different bytes is compared and never replaced, and the script stops before it tags when `gh`
+  is missing or the remote is not on github.com, so a tag cannot name a download that was never
+  published; `-RepoSlug owner/repo` names the repository when the remote is a mirror, and
+  `-DryRun` prints the download URL it would publish while uploading nothing. Install
+  instructions point at that asset, because GitHub's "Source code" ZIPs are generated from the
+  repository on demand and do not hash to the published value.
+
+  Verified here against a stub `gh` on `PATH` in a scratch repository, which records every call
+  and hashes the file it is given: the flow test asserts the printed
+  `https://github.com/example/strident-ai/releases/download/v3.3.31/strident-ai-3.3.31.zip`,
+  that `gh release create` received that tag and that archive, that the release notes carry the
+  archive's SHA-256 and say it is not the source ZIP, and that a pre-existing asset with a
+  different digest stops the run with both digests named and neither `release create` nor
+  `release upload` called. The script parses under Windows PowerShell 5.1, and `-DryRun` on this
+  tree prints `Package: strident-ai-3.3.44.zip`, the archive's SHA-256 and
+  `Dry run: would publish it as the release asset for v3.3.44 in crews6527/strident.ai,
+  downloaded from https://github.com/crews6527/strident.ai/releases/download/v3.3.44/strident-ai-3.3.44.zip`.
+  No release asset has been uploaded, so that URL does not resolve yet: publishing it needs the
+  owner's go-ahead to create the release for the already-pushed `v3.3.44` tag. That tag was
+  created before this step existed, so its own message has no `Package:`/`SHA256:` lines; the
+  release notes created now carry the hash, and the next version number is what gives a tag whose
+  message names its archive.
+
 - (3.3.44) The release tag now records the download, not only the source tree.
   `Tag-Strident-Release.ps1` builds `dist/strident-ai-<version>.zip` with `git archive` from the
-  release commit, writes its SHA-256 beside it as `<name>.sha256`, and puts `Package:` and
+  release commit and puts `Package:` and
   `SHA256:` lines in the annotated tag message, so the release note that travels with the tag
   names the exact bytes a customer unzips. `SHA256SUMS.txt` covers the tracked source files and
   cannot make that claim: a manifest that verifies says nothing about a truncated or repacked
@@ -25,7 +72,7 @@ tree.
   `SHA256: c016361fb5078996f75c2b315318749cd7b9e1069da144a178f7efc69b0ec73e`, then `DRY RUN OK`,
   with the signature verified by key `strident-release-1`. Held by
   `tests.test_release_tag_flow.FetchedReleaseCommitTests.test_fetch_retry_in_an_installed_copy_finds_the_new_release_commit`,
-  which tags a scratch repository and then checks the archive on disk, its `.sha256` sidecar, the
+  which tags a scratch repository and then checks the archive on disk, the
   digest inside the pushed tag message, and the file list inside the ZIP. The archive is built and
   hashed, not uploaded: publishing it as a release asset is still a manual step, so a customer
   downloading GitHub's source ZIP will not match this hash.

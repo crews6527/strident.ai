@@ -80,7 +80,7 @@ class RunSuiteTests(unittest.TestCase):
         self.assertIn('No tests were found', reported)
         self.assertIn("'test_missing.py'", reported)
 
-    def test_skips_are_named_and_the_expected_set_is_enforced(self):
+    def test_the_expected_skip_set_is_enforced(self):
         self.write_test('test_skip.py', '''
             import unittest
 
@@ -93,8 +93,10 @@ class RunSuiteTests(unittest.TestCase):
         plain = run_child([sys.executable, str(RUNNER), '-s', str(self.folder)], timeout=60)
         reported = plain.stderr.replace('\r\n', '\n')
         self.assertEqual(plain.returncode, 0, reported)
-        self.assertIn('Skipped 1 test(s):', reported)
-        self.assertIn(skipped_id + ': no display on this runner', reported)
+        # The runner's own per-test line names the skip and its reason; it is not listed
+        # a second time.
+        self.assertIn('no display on this runner', reported)
+        self.assertNotIn('Skipped 1 test(s)', reported)
 
         expected = run_child([sys.executable, str(RUNNER), '-s', str(self.folder),
                               '--expect-skips', skipped_id], timeout=60)
