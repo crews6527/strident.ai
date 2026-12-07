@@ -394,7 +394,9 @@ function Publish-ReleaseDownload {
         $notesPath = Join-Path ([IO.Path]::GetTempPath()) ('strident-release-notes-' + [guid]::NewGuid().ToString('N') + '.md')
         [IO.File]::WriteAllText($notesPath, (New-ReleaseNotes $Version $Archive $Tag))
         try {
-            & gh release create $Tag $Archive.Path --repo $Slug --title ('Strident.AI ' + $Version) --notes-file $notesPath
+            # gh release create prints the release page URL to stdout. Out-Null keeps that out
+            # of this function's output, so the caller gets only the asset download URL.
+            & gh release create $Tag $Archive.Path --repo $Slug --title ('Strident.AI ' + $Version) --notes-file $notesPath | Out-Null
             if ($LASTEXITCODE -ne 0) { throw ('gh release create failed for ' + $Tag + '. The tag is pushed; run this script again to retry publishing ' + $Archive.Name + '.') }
         } finally {
             try { Remove-Item -LiteralPath $notesPath -Force -ErrorAction Stop } catch { }

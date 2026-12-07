@@ -73,7 +73,9 @@ if args[:2] in (['release', 'create'], ['release', 'upload']):
         data = json.loads(state.read_text(encoding='utf-8'))
     data['assets'].append(asset(path, tag))
     state.write_text(json.dumps(data), encoding='utf-8')
-    print(data['assets'][-1]['browser_download_url'])
+    if args[1] == 'create':
+        # Real gh prints the release page URL here, not the asset URL.
+        print('https://github.com/' + os.environ['GH_STUB_SLUG'] + '/releases/tag/' + tag)
     raise SystemExit(0)
 
 fail('unsupported gh arguments: ' + ' '.join(args))
@@ -195,7 +197,9 @@ class FetchedReleaseCommitTests(unittest.TestCase):
 
             # And the download a customer is sent to is that same file, published as the
             # release asset with its hash in the notes.
-            self.assertIn('Download: ' + URL, output)
+            self.assertEqual([line for line in output.splitlines()
+                              if line.startswith('Download: ')],
+                             ['Download: ' + URL], output)
             calls = recorded(log)
             self.assertEqual(calls[0][:2], ['api', 'repos/' + SLUG + '/releases/tags/' + TAG])
             created = [call for call in calls if call[:2] == ['release', 'create']]
