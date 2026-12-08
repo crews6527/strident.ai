@@ -97,19 +97,18 @@ try {
             e         = [Convert]::ToInt64((& $hex $parameters.Exponent), 16)
         }
         $publicJson = ($publicKey | ConvertTo-Json -Compress)
-        # release_key.json is a shipped file, so its bytes are in SHA256SUMS.txt. Set-Content added a
-        # trailing CRLF on every run (and Windows Git then stores it with LF), which changed the file
-        # after the manifest was built and left a signed tree whose own checksum no longer matched.
-        # Write the exact bytes, and only when the key on disk is not already this one.
-        $existingJson = if (Test-Path -LiteralPath $publicPath) { Get-Content -LiteralPath $publicPath -Raw } else { $null }
-        if ($CreateKey -and ($keyPath -ne (Join-Path $RepoRoot 'release-key.private.xml'))) {
-            # Creating a successor key writes only its private file; release_key.json keeps
-            # naming the key that currently signs releases.
-        } elseif ($CreateKey -or $null -eq $existingJson) {
-            [IO.File]::WriteAllText($publicPath, $publicJson, (New-Object System.Text.ASCIIEncoding))
-        } elseif ($existingJson.Trim() -ne $publicJson) {
-            [IO.File]::WriteAllText($publicPath, $publicJson, (New-Object System.Text.ASCIIEncoding))
-            throw "$publicPath did not match this key, so it was rewritten. Rebuild SHA256SUMS.txt with .\Verify-Manifest.cmd --write, then run this again."
+        # release_key.json names the key that currently signs releases. Creating a successor
+        # (non-default -KeyFile) leaves it untouched; otherwise write it (and throw if it
+        # already named a different key, so the manifest must be rebuilt before signing).
+        $isDefaultKey = $keyPath -eq (Join-Path $RepoRoot 'release-key.private.xml')
+        $existingJson = if (Test-Path -LiteralPath $publicPath) { (Get-Content -LiteralPath $publicPath -Raw).Trim() } else { $null }
+        if (-not ($CreateKey -and -not $isDefaultKey)) {
+            if ($null -eq $existingJson -or $existingJson -ne $publicJson) {
+                [IO.File]::WriteAllText($publicPath, $publicJson, [System.Text.Encoding]::ASCII)
+                if ($null -ne $existingJson -and $existingJson -ne $publicJson) {
+                    throw "$publicPath did not match this key, so it was rewritten. Rebuild SHA256SUMS.txt with .\Verify-Manifest.cmd --write, then run this again."
+                }
+            }
         }
 
         if ($CreateKey) {

@@ -371,7 +371,7 @@ A clone can refuse such a commit before it is made: run `Enable-Commit-Check.cmd
 That key was created on December 3, 2026 (3072-bit RSA). The private half, `release-key.private.xml`,
 stays on the release PC, is ignored by git and is never committed.
 
-The update checks `SHA256SUMS.sig` against the keys installed by the previous release - `release_keys.json` when that release published one, otherwise `release_key.json`. Once an installation has a key, its own `apply_update.py` - the copy the launch guard hashes - performs the check and the copy, so a patched updater inside a replaced package cannot skip it. A package signed by any trusted key is accepted; an unsigned package, a package signed by a key the installation does not trust, and a key under 2048 bits are all refused before any file is copied.
+The update checks `SHA256SUMS.sig` against the key installed by the previous release - `release_key.json`. Once an installation has a key, its own `apply_update.py` - the copy the launch guard hashes - performs the check and the copy, so a patched updater inside a replaced package cannot skip it. A package signed by any trusted key is accepted; an unsigned package, a package signed by a key the installation does not trust, and a key under 2048 bits are all refused before any file is copied.
 
 What that does and does not protect:
 
