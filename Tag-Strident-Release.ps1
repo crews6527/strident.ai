@@ -150,7 +150,7 @@ function Find-ReleaseCommit {
     # release commit can change nothing but release_key.json, SHA256SUMS.txt and SHA256SUMS.sig.
     # --all includes the remote-tracking refs a fetch just updated, so an installed copy whose
     # HEAD is an older commit still finds the release commit the fetch brought in.
-    $history = @(& git log --all HEAD --format=%H -- 'pcs_agent/__init__.py' 'release_key.json' 'SHA256SUMS.sig' 2>$null)
+    $history = @(& git log --all HEAD --format=%H -- 'pcs_agent/__init__.py' 'release_key.json' 'release_keys.json' 'SHA256SUMS.sig' 2>$null)
     $setVersion = $null
     $reasons = @()
     foreach ($candidate in $history) {
@@ -208,29 +208,60 @@ function Test-ReleaseSignature {
     $manifest = Read-CommitFileBytes $Sha 'SHA256SUMS.txt'
     if ($null -eq $manifest) { throw "Commit $Sha does not contain SHA256SUMS.txt." }
     $keyBytes = Read-CommitFileBytes $Sha 'release_key.json'
-    if ($null -eq $keyBytes) {
-        return 'Release signature: none (no release_key.json in this commit, so packages install unsigned).'
+    $setBytes = Read-CommitFileBytes $Sha 'release_keys.json'
+    if ($null -eq $keyBytes -and $null -eq $setBytes) {
+        return 'Release signature: none (no release key in this commit, so packages install unsigned).'
     }
-
-    $key = [Text.Encoding]::UTF8.GetString($keyBytes) | ConvertFrom-Json
-    $hex = ([string]$key.n).Trim()
-    if ($hex -notmatch '^[0-9a-fA-F]+$') { throw "release_key.json in commit $Sha does not hold a usable modulus." }
-    if ($hex.Length % 2) { $hex = '0' + $hex }
-    $modulus = New-Object byte[] ($hex.Length / 2)
-    for ($i = 0; $i -lt $modulus.Length; $i++) { $modulus[$i] = [Convert]::ToByte($hex.Substring($i * 2, 2), 16) }
-    $bits = ($modulus.Length - 1) * 8
-    $top = [int]$modulus[0]
-    while ($top -gt 0) { $bits++; $top = $top -shr 1 }
-    if ($bits -lt 2048) { throw "release_key.json in commit $Sha uses a $bits-bit modulus; a release key must be at least 2048 bits." }
+    $keyFile = if ($null -ne $setBytes) { 'release_keys.json' } else { 'release_key.json' }
 
     $signatureBytes = Read-CommitFileBytes $Sha 'SHA256SUMS.sig'
     if ($null -eq $signatureBytes) {
-        throw "SHA256SUMS.sig is missing from commit $Sha while release_key.json is present. Run Sign-Release.ps1 and commit the signature with the manifest."
+        throw "SHA256SUMS.sig is missing from commit $Sha while $keyFile is present. Run Sign-Release.ps1 and commit the signature with the manifest."
     }
     $signature = [Text.Encoding]::UTF8.GetString($signatureBytes) | ConvertFrom-Json
-    if ($signature.key_id -ne $key.key_id) {
-        throw "SHA256SUMS.sig in commit $Sha belongs to '$($signature.key_id)', not to '$($key.key_id)'."
+
+    if ($null -ne $setBytes) {
+        $document = [Text.Encoding]::UTF8.GetString($setBytes) | ConvertFrom-Json
+        $entries = @($document.keys)
+        if ($entries.Count -eq 0) { throw "release_keys.json in commit $Sha does not list any keys." }
+    } else {
+        $entries = @([Text.Encoding]::UTF8.GetString($keyBytes) | ConvertFrom-Json)
     }
+    $ids = @($entries | ForEach-Object { [string]$_.key_id })
+    if (($ids | Select-Object -Unique).Count -ne $ids.Count) {
+        throw "$keyFile in commit $Sha lists the same key_id twice."
+    }
+    # release_key.json names the key that currently signs releases, so when both files ship it
+    # must name a key the set lists and the key that actually signed this commit.
+    if ($null -ne $keyBytes -and $null -ne $setBytes) {
+        $legacy = [Text.Encoding]::UTF8.GetString($keyBytes) | ConvertFrom-Json
+        if ($ids -notcontains [string]$legacy.key_id) {
+            throw "release_key.json in commit $Sha names key '$($legacy.key_id)', which release_keys.json does not list."
+        }
+        if ([string]$legacy.key_id -ne [string]$signature.key_id) {
+            throw "release_key.json in commit $Sha names key '$($legacy.key_id)', but SHA256SUMS.sig was made by '$($signature.key_id)'; release_key.json must name the key that currently signs releases."
+        }
+    }
+
+    $key = $null
+    $modulus = $null
+    foreach ($entry in $entries) {
+        $hex = ([string]$entry.n).Trim()
+        if ($hex -notmatch '^[0-9a-fA-F]+$') { throw "$keyFile in commit $Sha does not hold a usable modulus." }
+        if ($hex.Length % 2) { $hex = '0' + $hex }
+        $bytes = New-Object byte[] ($hex.Length / 2)
+        for ($i = 0; $i -lt $bytes.Length; $i++) { $bytes[$i] = [Convert]::ToByte($hex.Substring($i * 2, 2), 16) }
+        if ([string]$entry.key_id -ne [string]$signature.key_id) { continue }
+        $key = $entry
+        $modulus = $bytes
+    }
+    if ($null -eq $key) {
+        throw "SHA256SUMS.sig in commit $Sha belongs to '$($signature.key_id)', which $keyFile in that commit does not list."
+    }
+    $bits = ($modulus.Length - 1) * 8
+    $top = [int]$modulus[0]
+    while ($top -gt 0) { $bits++; $top = $top -shr 1 }
+    if ($bits -lt 2048) { throw "$keyFile in commit $Sha uses a $bits-bit modulus; a release key must be at least 2048 bits." }
     $mismatch = "SHA256SUMS.sig in commit $Sha does not match SHA256SUMS.txt. Regenerate the manifest, sign it with Sign-Release.ps1, and commit both."
 
     $size = $modulus.Length
@@ -263,8 +294,8 @@ function Get-CommitSignatureState {
     if ($null -eq (Read-CommitFileBytes $Sha 'SHA256SUMS.txt')) {
         return [pscustomobject]@{ Kind = 'none'; Text = "Commit $Sha does not contain SHA256SUMS.txt, so it has no release signature." }
     }
-    if ($null -eq (Read-CommitFileBytes $Sha 'release_key.json')) {
-        return [pscustomobject]@{ Kind = 'none'; Text = "Release signature: none (no release_key.json in commit $Sha, so packages install unsigned)." }
+    if ($null -eq (Read-CommitFileBytes $Sha 'release_key.json') -and $null -eq (Read-CommitFileBytes $Sha 'release_keys.json')) {
+        return [pscustomobject]@{ Kind = 'none'; Text = "Release signature: none (no release key in commit $Sha, so packages install unsigned)." }
     }
     try { $text = Test-ReleaseSignature $Sha } catch {
         return [pscustomobject]@{ Kind = 'invalid'; Text = [string]$_.Exception.Message }

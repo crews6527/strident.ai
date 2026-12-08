@@ -23,9 +23,10 @@ order; a newly tracked file is inserted at its sorted position and a file that i
 tracked is removed and reported. A shipped file that is not tracked yet is an error: it is
 left out of the manifest, so the package would fail its own checksum check.
 
-Once release_key.json is committed the manifest must also carry a SHA256SUMS.sig that
-verifies with that key, so an unsigned release commit cannot pass; --write skips that
-check because it has just rewritten the manifest.
+Once a release key is committed the manifest must also carry a SHA256SUMS.sig that verifies
+with one of the trusted keys, so an unsigned release commit cannot pass; --write skips that
+check because it has just rewritten the manifest. release_keys.json lists the trusted keys
+when more than one is published, so a successor key can ship before it signs a release.
 """
 from __future__ import annotations
 
@@ -227,31 +228,44 @@ def read_manifest(root):
 
 
 def signature_problems(root):
-    """Reasons a repository that ships release_key.json is not correctly signed."""
+    """Reasons a repository that ships a release key is not correctly signed."""
     root = Path(root)
-    if not (root/apply_update.RELEASE_KEY).is_file():
+    set_path = root/apply_update.RELEASE_KEYS
+    if not set_path.is_file() and not (root/apply_update.RELEASE_KEY).is_file():
         return []  # nothing is expected until a key is published
+    key_file = apply_update.RELEASE_KEYS if set_path.is_file() else apply_update.RELEASE_KEY
     try:
-        key = apply_update.release_key(root)
+        keys = apply_update.release_keys(root)
+        current = apply_update.release_key(root)
     except ValueError as exc:
         return [str(exc)]
+    found = []
+    if current is not None and current['key_id'] not in {key['key_id'] for key in keys}:
+        found.append(apply_update.RELEASE_KEY + " names key '" + current['key_id'] + "', which "
+                     + apply_update.RELEASE_KEYS + ' does not list; add it there, or ship the set '
+                     'that names it')
     path = root/apply_update.SIGNATURE
     if not path.is_file():
-        return [apply_update.RELEASE_KEY + ' is committed but ' + apply_update.SIGNATURE
-                + ' is missing; sign the manifest with Sign-Release.ps1 and commit the signature with it']
+        return found + [key_file + ' is committed but ' + apply_update.SIGNATURE
+                        + ' is missing; sign the manifest with Sign-Release.ps1 and commit the signature with it']
     try:
         signature = json.loads(path.read_text(encoding='utf-8'))
         manifest = (root/MANIFEST).read_bytes()
     except (OSError, ValueError) as exc:
-        return [apply_update.SIGNATURE + ' is not usable: ' + str(exc)]
-    if not isinstance(signature, dict) or not apply_update.signature_ok(manifest, signature, key):
-        return [apply_update.SIGNATURE + ' does not verify against ' + apply_update.RELEASE_KEY
-                + '; the manifest changed after it was signed. Regenerate the manifest, sign it again, '
-                'and commit both']
-    return []
+        return found + [apply_update.SIGNATURE + ' is not usable: ' + str(exc)]
+    if current is not None and isinstance(signature, dict) and signature.get('key_id') != current['key_id']:
+        found.append(apply_update.RELEASE_KEY + " names key '" + current['key_id'] + "', but "
+                     + apply_update.SIGNATURE + " was made by '" + str(signature.get('key_id')) + "'; "
+                     "release_key.json must name the key that currently signs releases, so update it "
+                     "with Sign-Release.ps1 and rebuild the manifest")
+    if not isinstance(signature, dict) or apply_update.signature_key(manifest, signature, keys) is None:
+        found.append(apply_update.SIGNATURE + ' does not verify against ' + key_file
+                     + '; the manifest changed after it was signed. Regenerate the manifest, sign it again, '
+                     'and commit both')
+    return found
 
 
-SIGNATURE_HEADING = ('This commit ships ' + apply_update.RELEASE_KEY + ', so ' + MANIFEST
+SIGNATURE_HEADING = ('This commit ships a release key, so ' + MANIFEST
                      + ' must carry a matching ' + apply_update.SIGNATURE + ':')
 
 
@@ -347,8 +361,7 @@ def main(argv=None):
             print('  ' + message)
         print(advice)
     if unsigned:
-        print('This repository ships ' + apply_update.RELEASE_KEY + ', so ' + MANIFEST
-              + ' must carry a matching ' + apply_update.SIGNATURE + ':')
+        print(SIGNATURE_HEADING.replace('This commit', 'This repository'))
         for message in unsigned:
             print('  ' + message)
     if found or unsigned:

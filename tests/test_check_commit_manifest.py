@@ -92,6 +92,15 @@ class StagedManifestTests(unittest.TestCase):
             'SHA256SUMS.sig does not verify against release_key.json; the manifest changed after it '
             'was signed. Regenerate the manifest, sign it again, and commit both'])
 
+    def test_a_staged_key_set_without_a_signature_is_refused(self):
+        self.write('main.py', 'print(1)\n')
+        self.write(check_commit_manifest.RELEASE_KEYS, json.dumps({'keys': [FAKE_KEY]}))
+        self.write_manifest('main.py', check_commit_manifest.RELEASE_KEYS)
+        self.stage()
+        self.assertEqual(check_commit_manifest.staged_problems(self.root), [
+            'release_keys.json is staged but SHA256SUMS.sig is not; sign the manifest with '
+            'Sign-Release.ps1 and stage the signature with it'])
+
     def test_a_signature_that_verifies_against_the_staged_manifest_passes(self):
         self.write('main.py', 'print(1)\n')
         self.sign_with()

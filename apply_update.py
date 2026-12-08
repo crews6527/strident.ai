@@ -20,6 +20,7 @@ SOURCE = Path(__file__).resolve().parent
 MANIFEST = 'SHA256SUMS.txt'
 SIGNATURE = 'SHA256SUMS.sig'
 RELEASE_KEY = 'release_key.json'
+RELEASE_KEYS = 'release_keys.json'
 # The signature covers the manifest and the manifest cannot cover its own signature.
 UNHASHED = {MANIFEST, SIGNATURE}
 MIN_MODULUS_BITS = 2048
@@ -27,7 +28,7 @@ _DIGEST_INFO_SHA256 = bytes.fromhex('3031300d060960864801650304020105000420')
 SHIPPED_TOP_LEVEL_DIRS = {'pcs_agent', 'assets', 'diagnostics', 'docs', 'licenses', 'tests', 'web'}
 SHIPPED_TOP_LEVEL_SUFFIXES = {'.py', '.cmd', '.ps1', '.command', '.md', '.txt'}
 # Named exceptions: a root .json or .sig in general could carry private state.
-SHIPPED_TOP_LEVEL_NAMES = {RELEASE_KEY, SIGNATURE}
+SHIPPED_TOP_LEVEL_NAMES = {RELEASE_KEY, RELEASE_KEYS, SIGNATURE}
 PREVIEW_ASSETS = {'web/index.html', 'web/app.js', 'web/style.css'}
 
 
@@ -50,23 +51,57 @@ def shipped_file(relative):
     return relative not in UNHASHED and source_path_allowed(relative)
 
 
+def _validated_key(document, name):
+    """One usable rsa-sha256 public key built from its JSON document."""
+    try:
+        modulus, exponent = int(str(document['n']), 16), int(str(document['e']))
+    except (ValueError, KeyError, TypeError) as exc:
+        raise ValueError(name + ' is not a usable public key: ' + str(exc)) from None
+    if document.get('algorithm') != 'rsa-sha256' or exponent < 3 or exponent % 2 == 0 or exponent >= modulus:
+        raise ValueError(name + ' is not an rsa-sha256 public key.')
+    if modulus.bit_length() < MIN_MODULUS_BITS:
+        raise ValueError(name + ' uses a %d-bit modulus; a release key must be at least %d bits, '
+                         'or a forged signature is cheap to compute.' % (modulus.bit_length(), MIN_MODULUS_BITS))
+    return {'algorithm': 'rsa-sha256', 'key_id': str(document.get('key_id', '')),
+            'n': modulus, 'e': exponent}
+
+
 def release_key(root):
     """Public release key shipped in this folder, or None while signing is not expected yet."""
     path = Path(root) / RELEASE_KEY
     if not path.is_file():
         return None
     try:
-        key = json.loads(path.read_text(encoding='utf-8'))
-        modulus, exponent = int(str(key['n']), 16), int(str(key['e']))
-    except (OSError, ValueError, KeyError, TypeError) as exc:
+        document = json.loads(path.read_text(encoding='utf-8'))
+    except (OSError, ValueError) as exc:
         raise ValueError(RELEASE_KEY + ' is not a usable public key: ' + str(exc)) from None
-    if key.get('algorithm') != 'rsa-sha256' or exponent < 3 or exponent % 2 == 0 or exponent >= modulus:
-        raise ValueError(RELEASE_KEY + ' is not an rsa-sha256 public key.')
-    if modulus.bit_length() < MIN_MODULUS_BITS:
-        raise ValueError(RELEASE_KEY + ' uses a %d-bit modulus; a release key must be at least %d bits, '
-                         'or a forged signature is cheap to compute.' % (modulus.bit_length(), MIN_MODULUS_BITS))
-    return {'algorithm': 'rsa-sha256', 'key_id': str(key.get('key_id', '')),
-            'n': modulus, 'e': exponent}
+    return _validated_key(document, RELEASE_KEY)
+
+
+def release_keys(root):
+    """Public keys this folder trusts, in the order they were published.
+
+    release_keys.json lists them so a successor key can ship before it signs anything; a
+    folder that only has the single release_key.json trusts that one key, which is what
+    every installation made before key rotation has.
+    """
+    path = Path(root) / RELEASE_KEYS
+    if not path.is_file():
+        key = release_key(root)
+        return [] if key is None else [key]
+    try:
+        document = json.loads(path.read_text(encoding='utf-8'))
+    except (OSError, ValueError) as exc:
+        raise ValueError(RELEASE_KEYS + ' is not a usable key set: ' + str(exc)) from None
+    entries = document.get('keys') if isinstance(document, dict) else None
+    if not isinstance(entries, list) or not entries:
+        raise ValueError(RELEASE_KEYS + ' is not a usable key set: it must list at least one key '
+                         'under "keys".')
+    keys = [_validated_key(entry, RELEASE_KEYS) for entry in entries]
+    ids = [key['key_id'] for key in keys]
+    if not all(ids) or len(set(ids)) != len(ids):
+        raise ValueError(RELEASE_KEYS + ' must give every key a different, non-empty key_id.')
+    return keys
 
 
 def signature_ok(manifest, signature, key):
@@ -85,26 +120,43 @@ def signature_ok(manifest, signature, key):
     return hmac.compare_digest(block, padding + _DIGEST_INFO_SHA256 + hashlib.sha256(manifest).digest())
 
 
-def check_signature(source, key=None):
+def signature_key(manifest, signature, keys):
+    """The trusted key that signed manifest, or None when the signature is not one of theirs."""
+    if isinstance(keys, dict):
+        keys = [keys]
+    for key in keys or ():
+        if signature_ok(manifest, signature, key):
+            return key
+    return None
+
+
+def check_signature(source, keys=None):
     """Refuse a package that is unsigned while a release key is expected.
 
-    The key installed with the previous release is the anchor when there is one, so a
-    replaced download cannot swap in its own key; the key shipped in the package is used
-    only before the first signed installation. Returns the key id that signed it.
+    The keys installed with the previous release are the anchor when there is one, so a
+    replaced download cannot swap in its own key; the keys shipped in the package are used
+    only before the first signed installation. A package signed by any trusted key is
+    accepted, which is how a successor key takes over from the key that installed it.
+    Returns the key id that signed it.
     """
     source = Path(source)
-    key = release_key(source) if key is None else key
-    if key is None:
+    keys = release_keys(source) if keys is None else keys
+    if isinstance(keys, dict):
+        keys = [keys]
+    if not keys:
         return None
     path = source / SIGNATURE
+    expected = RELEASE_KEYS if (source / RELEASE_KEYS).is_file() else RELEASE_KEY
     if not path.is_file():
-        raise ValueError('This package is not signed: ' + SIGNATURE + ' is missing and ' + RELEASE_KEY
+        raise ValueError('This package is not signed: ' + SIGNATURE + ' is missing and ' + expected
                          + ' in this folder says releases are signed. Get the release again.')
     try:
         signature = json.loads(path.read_text(encoding='utf-8'))
     except (OSError, ValueError) as exc:
         raise ValueError(SIGNATURE + ' is not readable: ' + str(exc)) from None
-    if not isinstance(signature, dict) or not signature_ok((source / MANIFEST).read_bytes(), signature, key):
+    key = signature_key((source / MANIFEST).read_bytes(), signature, keys) \
+        if isinstance(signature, dict) else None
+    if key is None:
         raise ValueError('The signature does not match ' + MANIFEST + ', so this download was altered. '
                          'Do not install it; get the release again.')
     return key['key_id']
@@ -394,9 +446,9 @@ def verify(target):
 def install(source, target, files, verifier=verify):
     if not (target / 'backups').resolve().is_relative_to(target.resolve()):
         raise ValueError('Backup folder resolves outside the installation.')
-    # The key installed by the previous release decides, so a replaced download is refused
+    # The keys installed by the previous release decide, so a replaced download is refused
     # even when it brings a key and a signature of its own.
-    check_signature(source, release_key(target))
+    check_signature(source, release_keys(target))
     backup = target / 'backups' / ('strident-' + __version__ + '-' + datetime.now().strftime('%Y%m%d_%H%M%S') + '-' + uuid.uuid4().hex[:6])
     backup.mkdir(parents=True)
     if not backup.resolve().is_relative_to(target.resolve()):
@@ -595,7 +647,7 @@ def main():
         files = manifest_files(source)
         target = validate_target(args.target or Path(input('Paste the EXISTING Strident folder containing main.py and .venv: ').strip().strip('"')), files, source)
         print('Updating this installation: ' + str(target), flush=True)
-        if release_key(target) is not None:
+        if release_keys(target):
             updater = installed_updater(target)
             if updater is None or Path(__file__).resolve() != updater.resolve():
                 print('This installation has a release key, so its own updater verifies the download and applies it.', flush=True)

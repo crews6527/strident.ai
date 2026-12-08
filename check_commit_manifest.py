@@ -34,6 +34,7 @@ import verify_manifest
 MANIFEST = verify_manifest.MANIFEST
 SIGNATURE = apply_update.SIGNATURE
 RELEASE_KEY = apply_update.RELEASE_KEY
+RELEASE_KEYS = apply_update.RELEASE_KEYS
 
 # A pre-commit hook can run inside another repository's environment, or with git
 # configuration injected through GIT_CONFIG_*, and GIT_DIR would then point this
@@ -114,9 +115,10 @@ def commit_wording(message):
 
 
 def staged_signature_problems(staged):
-    """Reasons a commit that stages the release key is not signed over its own manifest."""
-    if (staged / RELEASE_KEY).is_file() and not (staged / SIGNATURE).is_file():
-        return [RELEASE_KEY + ' is staged but ' + SIGNATURE + ' is not; sign the manifest with '
+    """Reasons a commit that stages a release key is not signed over its own manifest."""
+    staged_keys = [name for name in (RELEASE_KEY, RELEASE_KEYS) if (staged / name).is_file()]
+    if staged_keys and not (staged / SIGNATURE).is_file():
+        return [staged_keys[0] + ' is staged but ' + SIGNATURE + ' is not; sign the manifest with '
                 'Sign-Release.ps1 and stage the signature with it']
     return verify_manifest.signature_problems(staged)
 
@@ -138,9 +140,10 @@ def staged_problems(root=Path('.')):
             return [MANIFEST + ' is not usable: ' + str(exc)]
         found = [commit_wording(message) for message in
                  verify_manifest.problems(staged, tracked, (), entries, required=())]
-        if RELEASE_KEY not in tracked and in_head(root, RELEASE_KEY):
-            found.append(RELEASE_KEY + ' is tracked but this commit removes it; a release key can '
-                         'only be replaced, not withdrawn, so restore it and regenerate the manifest')
+        for name in (RELEASE_KEY, RELEASE_KEYS):
+            if name not in tracked and in_head(root, name):
+                found.append(name + ' is tracked but this commit removes it; a release key can '
+                             'only be replaced, not withdrawn, so restore it and regenerate the manifest')
         found.extend(staged_signature_problems(staged))
         return found
 
@@ -166,9 +169,9 @@ def main(argv=None):
         print('  git add ' + MANIFEST + ' ' + SIGNATURE)
         print('"git commit --no-verify" skips this check; CI checks the pushed tree anyway.')
         return 1
-    signed = RELEASE_KEY in index_paths(Path('.'))
+    signed = any(name in index_paths(Path('.')) for name in (RELEASE_KEY, RELEASE_KEYS))
     print('Release manifest: ' + MANIFEST + ' describes the staged tree'
-          + (' and verifies against ' + RELEASE_KEY + '.' if signed else '.'))
+          + (' and verifies against a published release key.' if signed else '.'))
     return 0
 
 

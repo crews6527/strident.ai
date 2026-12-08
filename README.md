@@ -345,7 +345,7 @@ Extract the package separately, run Apply-Strident-Update.cmd and select the exi
 
 ## Release signing
 
-`SHA256SUMS.txt` carries a detached signature in `SHA256SUMS.sig` (RSA PKCS#1 v1.5, SHA-256), so a package cannot present a different manifest without a matching signature from the release key. The public key ships as `release_key.json`; the private key never leaves the release PC.
+`SHA256SUMS.txt` carries a detached signature in `SHA256SUMS.sig` (RSA PKCS#1 v1.5, SHA-256), so a package cannot present a different manifest without a matching signature from a trusted release key. `release_key.json` ships the public key of the key that currently signs releases (one key, for installations made before key rotation); `release_keys.json` lists every key an installation should trust once more than one has been published. `release_key.json` always names the key that signed the current release, even after rotation, and `Sign-Release.ps1` keeps it in step when you sign. The private key never leaves the release PC.
 
 Signing a release, on the owner's PC:
 
@@ -371,16 +371,45 @@ A clone can refuse such a commit before it is made: run `Enable-Commit-Check.cmd
 That key was created on December 3, 2026 (3072-bit RSA). The private half, `release-key.private.xml`,
 stays on the release PC, is ignored by git and is never committed.
 
-The update checks `SHA256SUMS.sig` with the `release_key.json` installed by the previous release. Once an installation has that key, its own `apply_update.py` - the copy the launch guard hashes - performs the check and the copy, so a patched updater inside a replaced package cannot skip it. An unsigned package, a package signed by another key, and a key under 2048 bits are all refused before any file is copied.
+The update checks `SHA256SUMS.sig` against the keys installed by the previous release - `release_keys.json` when that release published one, otherwise `release_key.json`. Once an installation has a key, its own `apply_update.py` - the copy the launch guard hashes - performs the check and the copy, so a patched updater inside a replaced package cannot skip it. A package signed by any trusted key is accepted; an unsigned package, a package signed by a key the installation does not trust, and a key under 2048 bits are all refused before any file is copied.
 
 What that does and does not protect:
 
 - It protects the update path: a tampered package is refused by installed code, but only as far as the installed key goes.
 - It does not protect the first signed installation, which still trusts the key inside that same package, nor an installation whose `release_key.json` was replaced. Running any script from a download is running code from that download.
 
-A new key is not accepted automatically: to rotate, replace `release_key.json` in each installation once, deliberately.
+A new key is not accepted automatically: an installation accepts a package only from a key it already trusts, so a successor key has to arrive in a release signed by the key installations already have.
 
-`verify_manifest.py`, `Verify-Manifest.cmd` and CI refuse a commit that ships `release_key.json` without a matching `SHA256SUMS.sig`, naming the signature rather than a stale manifest, so the key cannot land unsigned.
+### Rotating the release key
+
+`release_keys.json` lets a successor key take over without reinstalling every copy. On the release PC, create the successor and publish its public half beside the current key:
+
+```powershell
+.\Sign-Release.ps1 -CreateKey -KeyFile release-key-2.private.xml -KeyId strident-release-2
+.\Sign-Release.ps1 -AddKey -KeyFile release-key-2.private.xml -KeyId strident-release-2
+```
+
+`-AddKey` writes the new key into `release_keys.json` and signs nothing. Then rebuild the manifest and sign that release with the current key, because it is the only key existing installations check:
+
+```powershell
+.\Verify-Manifest.cmd --write
+.\Sign-Release.ps1 -KeyFile release-key.private.xml
+.\Sign-Release.ps1 -Verify -KeyFile release-key.private.xml
+```
+
+That release installs the key set, so every release after it can be signed with the successor. Signing with the successor rewrites `release_key.json` to name it (that file always names the key that currently signs releases), which needs one more manifest rebuild before the final signature:
+
+```powershell
+.\Verify-Manifest.cmd --write
+.\Sign-Release.ps1 -KeyFile release-key-2.private.xml
+.\Verify-Manifest.cmd --write
+.\Sign-Release.ps1 -KeyFile release-key-2.private.xml
+.\Sign-Release.ps1 -Verify -KeyFile release-key-2.private.xml
+```
+
+Rotate while the current key still works. A key that is already lost cannot sign the release that publishes its successor, so installations still on it can only be moved forward by reinstalling from a full package.
+
+`verify_manifest.py`, `Verify-Manifest.cmd` and CI refuse a commit that ships a release key (`release_key.json` or `release_keys.json`) without a matching `SHA256SUMS.sig`, naming the signature rather than a stale manifest, so no key can land unsigned.
 
 Check-Strident.cmd saves Downloads/Strident_Diagnostics.json with actual build/route evidence and a bounded text-only test of the exact selected model. Use --offline for no model calls or --command-file path.txt to inspect a supplied task route. The task text/history and keys are omitted from the diagnostic.
 
