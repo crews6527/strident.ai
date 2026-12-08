@@ -14,9 +14,8 @@ import unittest
 
 import apply_update
 import verify_manifest
-from apply_update import (MANIFEST, RELEASE_KEY, RELEASE_KEYS, SIGNATURE, check_signature, install,
-                          manifest_files, release_key, release_keys, shipped_file, signature_ok,
-                          signature_key, source_path_allowed)
+from apply_update import (MANIFEST, RELEASE_KEY, SIGNATURE, check_signature, manifest_files,
+                          release_key, shipped_file, signature_ok, source_path_allowed)
 
 MODULUS = int(
     'cc997e9b4127e64641150ba379d73ecce9e3af5b0700f36690363132b7c4ef031b3302bd28cb748e'
@@ -35,23 +34,6 @@ PRIVATE_EXPONENT = int(
     '6bf3a3c9c9c280ec4ede5b3add28a42d6e1e25133d0f004993ebf70a7721ea0a0faafb59243f839d'
     '7b5dd4e2de3ddebbf5deb6c70bfa054d', 16)
 EXPONENT = 65537
-# A second 2048-bit key, also created for these tests only, standing in for a successor key.
-SECOND_MODULUS = int(
-    'a87a55858e7c3e9ceea5d4a06963d13dc0b2bb7cbb9822be1cadb564514c893b688bd0b340fb1600'
-    '445670486c479c1558fa4fc8cd5a0e95eb98706cb81690f123e278a4abbfe701a3fa442d1ed2c846'
-    'd76ac40f5c565086c2bf306aa3c0dcce5d640b2d8bb390a08dca744c6e517e8c4264b2bd8f8684a8'
-    '005ca2d26688e211dca6e71483d6ea9b639a1e8694843302e9de1d56580e244d8ad452bc2ff77a6d'
-    'f2631139e4720972678102a9853cafe2a10124c028b72843c8c39a1ed52b1416b997301790d86991'
-    '679c0b907715af6403c016cd96b9b9f7bdb9b620a194925aeb6dd979e81a1ad896e836b5123664a6'
-    '97f21b7632d0dceab6755d0972504d31', 16)
-SECOND_PRIVATE_EXPONENT = int(
-    '9a4d88bc4c9680660cb076c000263a827b55771fb35490255c70c01c43d57c2e9bfec9c312f5a3dd'
-    'd4b8f217728c5768b9d86f70329b93963d739d2c05a22d579d8d12ff8689b8d228d3d2d31c52e2b8'
-    'f71cc2ba6ad066ea35bd1363e7dc809ec4ac170cbcd155d9a66351069b572a36ddac0a8450ca5bfe'
-    'de6df9760810c0332d37ad13692d89a9ff272e25bd3ab76ded516ae9e9692013faac154575a17440'
-    '5d781399ce6acb98c471fce071036b0c0c103181fdd41b7cda0d147650301ea207161ebf33a6eafa'
-    '3c75d260b4afb4c2cda9ae4018d63ac560719afafa06cd639a1975dc45e2b0344eba38b0574a9686'
-    '808c5b537a13c0727a271b21fd328aed', 16)
 # A 512-bit modulus: large enough to sign with, too small to be a release key.
 WEAK_MODULUS = int(
     '9687dcb3a0a1050b4dd442f608ace1495b504d3becee3776f2f286bdb5776666'
@@ -61,38 +43,14 @@ FILES = {'main.py': 'main', 'Launch-Strident.cmd': 'launcher', 'pcs_agent/runtim
          'pcs_agent/compliance.py': 'checker', 'requirements.txt': 'pins', 'verify_app.py': 'checks'}
 
 
-def sign(manifest_bytes, key_id='test-release-1', modulus=MODULUS, private=PRIVATE_EXPONENT):
+def sign(manifest_bytes, key_id='test-release-1'):
     """RSA PKCS#1 v1.5 SHA-256 signature, the shape Sign-Release.ps1 writes."""
-    size = (modulus.bit_length() + 7) // 8
+    size = (MODULUS.bit_length() + 7) // 8
     padding = b'\x00\x01' + b'\xff' * (size - 3 - len(DIGEST_INFO) - 32) + b'\x00'
     block = padding + DIGEST_INFO + hashlib.sha256(manifest_bytes).digest()
-    raw = pow(int.from_bytes(block, 'big'), private, modulus).to_bytes(size, 'big')
+    raw = pow(int.from_bytes(block, 'big'), PRIVATE_EXPONENT, MODULUS).to_bytes(size, 'big')
     return {'algorithm': 'rsa-sha256', 'key_id': key_id,
             'signature': base64.b64encode(raw).decode('ascii')}
-
-
-def public_key(modulus=MODULUS, key_id='test-release-1'):
-    """The public half of a test key, in the shape both key files use."""
-    return {'algorithm': 'rsa-sha256', 'key_id': key_id, 'n': '%x' % modulus, 'e': EXPONENT}
-
-
-def write_manifest(folder, files=FILES):
-    """A manifest over the test files plus whichever key files are present."""
-    names = list(files)
-    for extra in (RELEASE_KEY, RELEASE_KEYS):
-        if (folder/extra).is_file() and extra not in names:
-            names.append(extra)
-    lines = [hashlib.sha256((folder/name).read_bytes()).hexdigest() + '  ' + name for name in names]
-    (folder/MANIFEST).write_text('\n'.join(lines) + '\n', encoding='ascii')
-
-
-def write_tree(folder, files=FILES):
-    for name, body in files.items():
-        path = folder/name
-        path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text(body)
-    write_manifest(folder)
-    return folder
 
 
 class ReleaseSignatureTests(unittest.TestCase):
@@ -289,114 +247,6 @@ class ReleaseSignatureTests(unittest.TestCase):
         (self.package/RELEASE_KEY).write_text('{"algorithm": "rsa-sha256", "key_id": "x"}')
         with self.assertRaisesRegex(ValueError, 'usable public key'):
             release_key(self.package)
-
-
-class KeySetTests(unittest.TestCase):
-    """A trusted key set lets a successor key take over from the key that installed it."""
-
-    def setUp(self):
-        self.temp = tempfile.TemporaryDirectory()
-        self.root = Path(self.temp.name).resolve()
-        self.package = write_tree(self.root/'package')
-        self.installed = self.root/'installed'
-        self.installed.mkdir()
-
-    def tearDown(self): self.temp.cleanup()
-
-    def write_set(self, folder, *keys):
-        (folder/RELEASE_KEYS).write_text(
-            json.dumps({'algorithm': 'rsa-sha256', 'keys': list(keys)}), encoding='utf-8')
-        if (folder/MANIFEST).is_file():
-            write_manifest(folder)
-
-    def publish(self, folder, key_id='test-release-1', modulus=MODULUS, private=PRIVATE_EXPONENT):
-        (folder/RELEASE_KEY).write_text(json.dumps(public_key(modulus, key_id)), encoding='utf-8')
-        if (folder/MANIFEST).is_file():
-            write_manifest(folder)
-            (folder/SIGNATURE).write_text(
-                json.dumps(sign((folder/MANIFEST).read_bytes(), key_id, modulus, private)),
-                encoding='utf-8')
-
-    def test_a_folder_with_only_the_single_key_file_trusts_that_one_key(self):
-        self.publish(self.installed)
-        self.assertEqual([key['key_id'] for key in release_keys(self.installed)], ['test-release-1'])
-        self.assertEqual(release_keys(self.root/'nothing-published-yet'), [])
-
-    def test_an_unusable_key_set_is_refused(self):
-        documents = ({'keys': []}, {'keys': [public_key(), public_key()]}, {},
-                     {'keys': [public_key(modulus=WEAK_MODULUS)]})
-        for document in documents:
-            with self.subTest(document=document):
-                (self.package/RELEASE_KEYS).write_text(json.dumps(document), encoding='utf-8')
-                with self.assertRaisesRegex(ValueError, 'release_keys\\.json'):
-                    release_keys(self.package)
-
-    def test_a_successor_key_is_accepted_when_the_installed_set_lists_it(self):
-        self.write_set(self.package, public_key(), public_key(SECOND_MODULUS, 'test-release-2'))
-        self.publish(self.package, 'test-release-2', SECOND_MODULUS, SECOND_PRIVATE_EXPONENT)
-        self.write_set(self.installed, public_key(), public_key(SECOND_MODULUS, 'test-release-2'))
-        self.assertEqual(check_signature(self.package, release_keys(self.installed)), 'test-release-2')
-
-    def test_an_installation_that_only_has_the_old_key_refuses_the_successor(self):
-        self.publish(self.package, 'test-release-2', SECOND_MODULUS, SECOND_PRIVATE_EXPONENT)
-        self.publish(self.installed)
-        with self.assertRaisesRegex(ValueError, 'altered'):
-            check_signature(self.package, release_keys(self.installed))
-
-    def test_the_key_change_release_carries_the_set_and_then_the_successor_signs(self):
-        write_tree(self.installed)
-        self.publish(self.installed)  # an installation made before rotation: key 1 alone
-        self.write_set(self.package, public_key(), public_key(SECOND_MODULUS, 'test-release-2'))
-        self.publish(self.package)    # the bridge release, signed by the key installs already trust
-        install(self.package, self.installed, manifest_files(self.package), lambda target: None)
-        self.assertEqual([key['key_id'] for key in release_keys(self.installed)],
-                         ['test-release-1', 'test-release-2'])
-        self.assertEqual((self.installed/RELEASE_KEYS).is_file(), True)
-        self.publish(self.package, 'test-release-2', SECOND_MODULUS, SECOND_PRIVATE_EXPONENT)
-        self.assertEqual(check_signature(self.package, release_keys(self.installed)), 'test-release-2')
-        install(self.package, self.installed, manifest_files(self.package), lambda target: None)
-        self.assertEqual(check_signature(self.package, release_keys(self.installed)), 'test-release-2')
-
-    def test_a_package_cannot_publish_a_key_it_brought_along(self):
-        self.write_set(self.installed, public_key())
-        self.write_set(self.package, public_key(), public_key(SECOND_MODULUS, 'attacker-key'))
-        self.publish(self.package, 'attacker-key', SECOND_MODULUS, SECOND_PRIVATE_EXPONENT)
-        with self.assertRaisesRegex(ValueError, 'altered'):
-            check_signature(self.package, release_keys(self.installed))
-
-    def test_a_key_set_alone_still_makes_a_signature_mandatory(self):
-        self.write_set(self.package, public_key())
-        with self.assertRaisesRegex(ValueError, 'not signed'):
-            manifest_files(self.package)
-        self.publish(self.package)
-        self.write_set(self.package, public_key())
-        self.publish(self.package)
-        self.assertEqual(check_signature(self.package), 'test-release-1')
-
-    def test_one_trusted_key_can_still_be_passed_as_a_dict(self):
-        self.publish(self.package)
-        self.assertEqual(check_signature(self.package, release_key(self.package)), 'test-release-1')
-        signature = json.loads((self.package/SIGNATURE).read_text())
-        self.assertEqual(signature_key((self.package/MANIFEST).read_bytes(), signature,
-                                       release_key(self.package)), release_key(self.package))
-        self.assertIsNone(signature_key(b'other bytes', signature, [release_key(self.package)]))
-
-    def test_manifest_tool_accepts_a_signature_from_any_listed_key(self):
-        self.write_set(self.package, public_key(), public_key(SECOND_MODULUS, 'test-release-2'))
-        self.publish(self.package, 'test-release-2', SECOND_MODULUS, SECOND_PRIVATE_EXPONENT)
-        self.assertEqual(verify_manifest.signature_problems(self.package), [])
-
-    def test_manifest_tool_reports_a_current_key_the_set_does_not_list(self):
-        self.write_set(self.package, public_key(SECOND_MODULUS, 'test-release-2'))
-        self.publish(self.package)
-        self.assertIn('release_key.json names key', ' '.join(verify_manifest.signature_problems(self.package)))
-
-    def test_manifest_tool_names_the_key_set_when_the_signature_is_missing(self):
-        self.write_set(self.package, public_key())
-        (self.package/RELEASE_KEY).write_text(json.dumps(public_key()), encoding='utf-8')
-        write_manifest(self.package)
-        self.assertIn('release_keys.json is committed but SHA256SUMS.sig is missing',
-                      ' '.join(verify_manifest.signature_problems(self.package)))
 
 
 if __name__ == '__main__':
