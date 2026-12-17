@@ -12,6 +12,6 @@ The above copyright notice and this permission notice shall be included in all c
 
 THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
-Your artwork remains a user-confirmed original asset under its owner's separate rights. The source grant does not give others permission to reuse it. This file records no trademark registration or exclusive ownership of the working name.
+Your artwork remains a user-confirmed original asset under its own rights. The source grant does not give others permission to reuse it. This file records no trademark registration or exclusive ownership of the working name.
 
 PyQt6 has separate GPLv3/commercial licensing. MIT source is GPL-compatible; distribution of a combined GPL application must satisfy the applicable GPL requirements. Private use to manage your own store does not itself require publishing this source. Review notices and deployment terms before distributing a binary or exposing additional components publicly.
