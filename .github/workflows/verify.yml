@@ -9,7 +9,7 @@ jobs:
   manifest:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           persist-credentials: false
       - name: Check the committed manifest
@@ -87,11 +87,11 @@ jobs:
       QT_QPA_PLATFORM: offscreen
       PYTHONUTF8: '1'
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           persist-credentials: false
           fetch-depth: 0  # full history so the release-tag dry run resolves the version commit
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v7
         with:
           python-version: '3.12'
       - name: Install Linux Qt system libraries
@@ -183,7 +183,7 @@ jobs:
     env:
       PYTHONUTF8: '1'
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           persist-credentials: false
           # v3.3.10 is the newest existing tag that still ships files this package drops
@@ -191,7 +191,7 @@ jobs:
           # docs/history/verification.md, so the prune and rollback checks are real.
           # v3.3.25 is newer but already ships the current file set.
           fetch-depth: 0  # the v3.3.10 tag is the synthetic older installation
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v7
         with:
           python-version: '3.12'
       - name: Confirm the Python launcher the updater wrapper calls
