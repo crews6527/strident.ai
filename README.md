@@ -1,1 +1,241 @@
-# Strident.AI
+# Desktop update (3.3.21)
+
+See [Windows and Mac launch instructions and live acceptance checks](docs/desktop-recovery.md). The time, today's date, plain arithmetic and unit conversion are now answered from this computer's clock and a calculator, so they never reach the model or a web search. The 3.3.20 updater change is described under [3.3.20 changes](#3320-changes). Real model generation on your computer still requires live verification.
+
+## Build version
+
+The build identifies itself with `pcs_agent.__version__`. The console title, the task log, `apply_update.py` and Check-Strident (`diagnose_install.py`) read that constant rather than this page. [CHANGELOG.md](CHANGELOG.md) records every release, the current release is tagged `v3.3.21` in Git, and Check-Strident fails when the installed constant and the newest changelog entry disagree.
+
+## Tag a release
+
+`Tag-Strident-Release.ps1` performs the release-tag step from the repository, so it does not have to be retyped. Run it from the repository root once the release commit is on `origin/strident.ai` and you can push to the repository:
+
+```powershell
+.\Tag-Strident-Release.ps1 -DryRun
+.\Tag-Strident-Release.ps1
+```
+
+Run `-DryRun` first: it resolves the same commit and reports it without creating or pushing a tag, and the Windows CI job runs that same check on every push.
+
+It also checks the release signature first: a commit that carries `release_key.json` must carry a matching `SHA256SUMS.sig`, and the tag message records which key verified it, or that the commit is unsigned. Once the branch ships a key, no-argument resolution skips the older commit that set the version and picks the newest commit that reports that version with a matching signature, stopping with the refusal reasons when there is none. Pass `-VerifySignature` to run only that check and exit 0 or 1 without creating or pushing anything; `tests\tag_signature_smoke.ps1` walks a scratch repository through unsigned, missing, stale and matching signatures, and through that signed-commit resolution, so the refusal can be seen.
+
+No argument is needed, even when the branch tip is a later documentation commit: it reads the version from `pcs_agent/__init__.py`, then tags the commit that already carries tag `v3.3.21` or, when the tag is missing here, the commit that set `__version__ = "3.3.21"`.
+It refuses to tag a commit whose build version differs, creates the annotated tag only when it is missing, pushes just `refs/tags/v3.3.21`, and confirms with `git ls-remote` that the remote reports the tag on that commit. Re-running it is safe: an existing tag is accepted only when it points at that commit, and a tag already published there is not pushed again. Pass `-Commit <sha>` (and `-Version` if the build file does not carry it yet) to tag a specific commit instead. It creates no GitHub release page and moves no branch.
+
+## 3.3.21 changes
+
+Local facts are answered here instead of by the model or a search. `local_fact_request` sends `What time is it?` and `What's today's date?` to `local_time` and `local_date`, which read the system clock and name the zone and UTC offset; plain arithmetic (`What is 2+2?`, `Calculate 17 times 23`, `What is 15% of 80?`) goes to `calculate`, which parses the expression with Python's `ast` and accepts only numbers, parentheses, unary signs and `+ - * / // % **`, refusing names, calls, powers above 64, division by zero and results above 1e15; and `Convert 10 km to miles`, `How many miles is 10 km?` or `100 c in f` go to `convert_units` for length, mass, volume, time and temperature, refusing units of different kinds and temperatures below absolute zero. A question that names another place, such as `What time is it in Tokyo?`, is not answered from the local clock and keeps its model route. The release tag script also resolves the newest commit that reports the version and carries a matching signature once the repository ships a key, so signing does not have to be followed by passing `-Commit` by hand.
+
+## 3.3.20 changes
+
+An update is quicker and does not run your machine's model. `apply_update.verify` now installs the pinned dependencies, runs `guard_strident.py --integrity`, imports `main` and the agent modules headlessly, and runs one direct command (`System health`) against temporary data with `QT_QPA_PLATFORM=offscreen`. The full suite (`verify_app.py`) stays with `Install-Strident.cmd` and in CI, and `Check-Strident.cmd` still reports the model on the computer that has it. If Strident is open from the folder being updated, the updater lists the processes and their PIDs, warns that unsaved work is lost, and asks `Close it and continue the update? [y/N]`; on `y` it closes them and continues. The prompt appears only where a console can answer it, so a scripted run stops with the PIDs instead. A window started by `Launch-Strident.cmd` is now recognised, because it runs through `guard_strident.py --child` rather than `main.py`.
+
+## 3.3.19 changes
+
+Weather questions no longer go to a search engine. `weather_place` in `pcs_agent/tools.py` recognises an explicit weather ask and takes the place after the last `in`/`for`/`at`/`near` (or from a `<place> weather` phrase), dropping time words such as `today` or `this week`; `live_data_request` returns the new `weather` tool, which reads `wttr.in`'s JSON report, prints the place the service resolved, the current conditions and today's high and low, and refuses a place it cannot resolve. `What is the weather today in Columbia, Missouri?` is sent as `place="Columbia, Missouri"` and answers `Weather for Columbia, Missouri, United States of America: Cloudy, 8°C (46°F).` A request naming no place uses the location resolved from your connection and says so; when the service answers for a different place than the one named, that is stated instead of being presented as the named place. Writing requests such as `Explain how temperature affects glue`, `open weather` and a stated page such as `What is the weather on https://wttr.in/Columbia,MO?` keep their previous routes.
+
+A search with nothing usable now says so and stops. `ToolRunner.search_web` drops results with no address and returns "No usable web results were returned for '<query>'. Nothing was written from the search.", and the model loop ends the task with that sentence instead of giving the model another turn to answer from memory.
+
+## 3.3.18 changes
+
+`Verify-Manifest.cmd` now works where the package is installed. `verify_manifest.py` required a git checkout, so in a customer copy it stopped with "this command needs a git checkout", and the only way to check the file layout was `guard_strident.py --integrity`. With no checkout it now reads the shipped `SHA256SUMS.txt` and compares the folder with it in both directions: every listed file must be present and unchanged, and every shipped file present must be listed, so an altered, deleted or added source file is named. `--write` still needs the tracked list and now says so instead of failing generically; `--installed` forces the folder check inside a checkout. Git mode is unchanged and remains the only mode that inspects the tracked tree or regenerates the manifest. Both modes print the mode they used, name every difference, and verify `SHA256SUMS.sig` against `release_key.json`.
+
+## 3.3.17 changes
+
+One mark replaces two string comparisons. `runtime.execute` sets `reply_from_evidence` when a result's reply equals `evidence_reply(evidence)`, `coding_task.finish` sets it on its detail reply, and the console prints a reply only when that mark is absent and no text was streamed, so the tool lines and the final status are the whole console. The 3.3.15 checks against `summary` and against previously printed tool bodies, plus the `shown_tool_replies` list, are gone. A multi-step direct command such as `open notepad and open calculator` no longer repeats both tool lines in its reply; the task pane still shows the reply and `TOOL EVIDENCE`, and the evidence entries are unchanged.
+
+## 3.3.16 changes
+
+A successful `/code` or `/testcode` run keeps its detail in one place. `pcs_agent/ui.py` no longer prints the extra formatted body for the coding tools (`sandbox_status`, `coding_write`, `coding_validation`, `sandbox_tests`, `coding_error`), and it does not print a coding run's detail reply (that reply is marked `reply_from_evidence`), so the console shows `sandbox_status: Available`, `coding_write: Saved complete revision with 2 files.`, `sandbox_tests: Tests passed` and then `COMPLETE: Tests passed`. The saved path and the test output remain in the task pane's reply and `TOOL EVIDENCE` section, and `result['evidence']` still holds the same entries. Search and read results still print their titles, snippets, URLs and page text in the console.
+
+## 3.3.15 changes
+
+A routed failure is printed once. `coding_task` in `pcs_agent/coding.py` no longer repeats its summary inside the reply — the reply now carries only evidence detail such as a saved path or test output — and the console skips a tool body or reply that is the same sentence it just printed as the `name: summary` line or the final status line. On a PC whose Docker engine is not running Linux containers, `sandbox status` now reads `[id] coding_error: The default Docker engine must be running Linux containers...` and then `[id] NEEDS ATTENTION: ...`, instead of the same sentence appearing three times. The evidence entry is unchanged: the task still records the `coding_error` result with its `ok` flag and summary, and the task pane still shows the tool evidence.
+
+## 3.3.14 changes
+
+A question that needs live facts now leaves the model out of the loop. `live_data_request` in `pcs_agent/tools.py` recognises weather, forecast, temperature, news, prices and scores in a question and runs `search_web` directly — the task log says `Route: direct. Ollama will not be called.` — so `What is the weather today in Columbia, Missouri?` returns the retrieved titles, snippets and URLs rather than a guess or a timeout. A question that names a page, such as `What is the weather on https://wttr.in/Columbia,MO?`, reads that page with `read_web` instead. Only questions about those subjects take this path: `Write a weather report for my product`, `Draft a news release`, `Explain how temperature affects glue`, `Describe the weather in a caption` and `What does the weather mean for my sales` are still answered as text by the selected model, ordinary conversation is unchanged, and `open weather` still launches an app of that name. The results are the web search's own ranking, not a verified forecast: in testing, a weather query could return the searcher's own city rather than the named one. For a specific place, `read https://wttr.in/Columbia,MO` fetches that page directly.
+
+## 3.3.13 changes
+
+The Task Console's Website, Coding and Agent teams pages now scroll. Added directly to the page stack, each was cut off at the bottom of the window: at 1000×680 the Agent teams page needs 781 px of height where the window leaves 283 px, so its lower buttons — `Add bot`, `Move up`, `Update selected bot` — could not be reached. Each page now keeps its own minimum size (254, 488 and 405 px wide) inside a scroll area, so a short window gains a vertical scrollbar (401 px of content on Agent teams at 1440×880, 616 px at 1000×680) and no page needs sideways scrolling at either size. Store and Memory use the same helper.
+
+## 3.3.12 changes
+
+A product audit now fetches the checkout link once, bounded to eight seconds, and records `status`, `final_url`, `content_type` and whether the host returned a browser cookie challenge. A link that cannot be reached or answers HTTP 400 or above is an issue: the audit fails and `Export listing` refuses, so a dead or mistyped link no longer looks like a healthy listing. A page that answers is reported as exactly that — the audit still says a purchase, its download and the price are unverified — and a challenge is reported as unread, not passed. Before a post is handed over, `Prepare next Instagram post` checks it against Instagram's published feed limits — aspect ratio inside 4:5 to 1.91:1, JPEG or PNG up to 8 MB, 1–20 images, carousel items sharing the first image's ratio, a caption of at most 2,200 characters, no more than 30 hashtags and 20 @mentions — and refuses a post that would fail, naming each problem. The numbers come from Meta's IG User Media reference (read 2026-11-29); Instagram's help centre now also says up to 5 tags per post, so the templates cap at five and more than five is reported as a note rather than a blocker. These are the published limits, not a guarantee that Instagram accepts the upload. The Store page carries the same actions as buttons — `Generate Instagram drafts`, `Rewrite with my model`, `YouTube pack`, `Prepare next post` and `Record published post` (which asks for the post ID and URL, prefilled from the selected product, and validates the link before submitting). `Record instagram post <post-id> <url>` (or `Mark instagram post <id> published at <url>`) writes the published URL into the content folder's `state.json`, exactly where the queue already looks, so `Prepare next Instagram post` moves on to the next READY post instead of returning the same one forever. A recorded post shows as `recorded_published` in `Show my instagram queue`; the URL is your own report and the app does not check the post exists. Every generated link is tagged ... [line clipped: 1,447 more characters]
+
+## 3.3.11 changes
+
+`Generate Instagram posts` writes a caption and a branded card for every saved product into the
+Instagram content folder from Settings and adds a READY entry to `manifest.json`, so
+`Prepare next Instagram post` returns real files to upload; `Create Instagram posts for
+<product-id>` does one product. An existing caption, card or hold is kept. `Create YouTube pack
+<product-id>` writes three title options, a description, tags, thumbnail text and script beats to
+`workspace/youtube_packs/<id>-<hex>/`, inside YouTube's field limits. Both use only the saved
+product record, invent no benefits, need no account and upload nothing.
+
+`Rewrite Instagram posts` (or `Rewrite Instagram posts for <product-id>`) and
+`Rewrite YouTube pack <id>` add the optional model pass: the draft goes to the model selected
+in Settings with the permanent policy and an instruction to keep every stated fact and the
+checkout link, and the result is fitted to the 2,200-character caption or 5,000-character
+description limit. With no model selected, Ollama closed, a timeout or a truncated answer, the
+template is written instead, the result names the fallback and the reason, and the draft is
+still queued. A rewritten caption keeps the previous text as `caption.previous.txt`.
+
+## 3.3.10 changes
+
+`open netflix`, `open youtube`, `open gmail` and the other named sites in `SITE_ALIASES`
+now hand their real URL to the default browser instead of stopping with "not registered".
+Only an exact name in that table is treated as a site, so an ordinary word still routes to
+desktop-app registration, a custom app registered under the same name still launches its
+executable, and a model-issued `open_app` call for a named site falls back to the browser.
+The build constant, this page, START-HERE and the manifest report 3.3.10.
+
+## 3.3.9 changes
+
+Apply-Strident-Update accepts the packaged Mac launchers and `diagnostics/` files again, so an existing installation can be updated instead of the package being rejected. CI also rejects a release whose committed `SHA256SUMS.txt` no longer matches the tracked source tree, so the integrity manifest cannot go stale unnoticed. The build, this page, START-HERE and the manifest now all report 3.3.9.
+
+## 3.3.8 fixes
+
+Configurations used by 3.3.4 installations migrate their shipped 120-second first response wait to 240 seconds and their 180-second worker inactivity wait to 300 seconds once, so an upgrade no longer keeps timing out before the model can answer. The first-response timeout message now names the setting that controls it and says that the wait includes loading the model, and the phone settings page allows the same 2-600 second waits as the desktop app instead of capping the wait at 120 seconds.
+
+## 3.3.7 fixes
+
+A writing request that adds an explicit action clause now keeps the matching tool: `Review my product listing and save the draft` offers `store_save_draft` instead of ending as text with nothing saved, while `Write website copy` stays text-only. Shipped-default migration now runs once and is marked in the configuration, so a deliberately chosen 512 output tokens or 4096 context tokens is no longer raised on every launch. The Agent teams page keeps unsaved bot edits when you reorder, add or remove a bot.
+
+## Agent teams (3.3.6)
+
+Save up to six bots per team with their own role, optional model and instruction, then run the roster with `/bots <team-id> :: <task>`. Bots run in order as separate text-only calls with permanent policy and no tools; a failed bot preserves the previous bot's text and a truncated bot returns a partial result. Teams are stored locally and are administrator-only. See [generative capabilities](docs/generative-capabilities.md).
+
+## Generative workflows (3.3.2)
+
+Use `/create` for drafts, `/team` for separate planner/creator/reviewer/editor calls,
+and `/capabilities` for current limits. Administrator `/image` connects to a separately
+installed local image API. See [setup and verification limits](docs/generative-capabilities.md).
+
+# October 22 repair and account update
+
+Read docs/service-readiness.md for this release. Start the isolated environment with Live-Test.cmd after Install-Strident.cmd. Create the first administrator on the setup form. No default password is provided. Administrator-created users have isolated writing workspaces and working login/logout.
+
+# Earlier Strident.AI 3.3.0 update
+
+This update repairs the original desktop agent's task supervision and adds a browser console, durable task traces with explicit retry/export, and private phone access through Tailscale. Existing Store, Memory, Website, coding and CurbSentry adapter pages remain available.
+
+Start with [START-HERE.txt](START-HERE.txt). To update an existing Windows installation, extract the package separately, close the installed app, then run `Apply-Strident-Update.cmd`. To install a new copy, run `Install-Strident.cmd`. The update backs up source and rolls source back if verification fails, reinstalling the dependency versions the installation had before the update so the old code still starts. It also removes source files the new package no longer ships, keeping a copy of them in the backup, and touches no file that neither package lists. It does not replace your personal configuration or database.
+
+The former whole-task timeout is now a **worker inactivity deadline** (`task_timeout`, default 300 seconds). Actual model frames, tool results and worker stage transitions renew it. Parent-generated waiting notices do not. Before the first frame arrives the model is given `model_timeout` (default 240 seconds, bounded to 600) so a cold model load or a reasoning model that emits thinking first is not reported as a fault; after frames arrive, a gap longer than a quarter of that budget, capped at 90 seconds, stops the wait and reports the socket error. A separate configurable 900-second overall ceiling (`max_task_seconds`) bounds a task even while it is making progress. Existing saved values from the former shipped defaults migrate once, including the 120-second first response and 180-second worker waits 3.3.4 installations kept; other chosen values are kept. Settings labels expose these controls.
+
+Click **Live preview / phone** for the local browser console, or use `Live-Preview.cmd` with the desktop app closed. For the phone, close Strident, run `Enable-Phone.cmd`, reopen Strident, and enable the preview. Keep the PC awake. See [phone setup and privacy](docs/live-preview.md) and the [repair report](docs/history/repair-report.md). This update does not publish the agent at `strident.ai.42web.io` and does not give ChatGPT automatic remote access to your PC.
+
+## Existing workflows and compatibility
+
+Strident is a Windows desktop assistant for Prompt Copy Studio. It uses Python 3.12, PyQt6 and a locally installed Ollama model. Every task logs the actual build, local source folder and selected route before it starts. Check compliance explicitly runs available website/product checks without Ollama. Startup does not automatically download or synchronize GitHub source. It retains the 3.2.1 PDF dependency patch and the Coding page. Direct website commands and polite basic commands continue to bypass model inference. Browser handoff is reported separately from verified page rendering. The cleaned source excludes old release files, duplicate uploads and bundled development environments.
+
+## Install and launch
+
+1. Download or clone the repository into a folder on your Windows computer.
+2. Install Python 3.12, 64-bit, with the Windows `py` launcher.
+3. Run `Install-Strident.cmd`. It creates `.venv`, installs the pinned dependencies, runs application checks using temporary test data and creates a desktop shortcut.
+4. Open the **Strident.AI** desktop shortcut or run `Launch-Strident.cmd`.
+5. In Settings, choose your workspace and an exact installed Ollama model. Use **Test writing model** to check the model before saving your choice. `Configure-Fast-Writing.cmd` can also test a small model already installed on your computer.
+
+Python, the `.venv` the installer creates, Ollama model setup and the GPU notes are in [SETUP.md](SETUP.md). Every settings key and the local `config.json` are documented in [CONFIG.md](CONFIG.md).
+
+Keep the project folder in place after creating the shortcut. Run `Create-Desktop-Shortcut.cmd` if you later move the project. Dependencies need internet access during installation. Ollama and model weights are installed separately.
+
+## Available workflows
+
+- Ask for current facts — weather, news, prices, scores — and search the web for them without calling the model; a stated page is read directly instead.
+- Read a public website, audit page metadata, check a bounded set of same-site links and save reports.
+- Register local product files, check PDF page counts, check that each checkout link answers (status, final address, content type), write listing drafts and export reviewed listings. A response proves the page answers, not that a purchase completes.
+- Read connected Gumroad products and review a description change before submitting it through the Store page.
+- Write a caption and card per saved product into the local Instagram content queue, then prepare the next post's files for manual upload. Card art is one image from the local image service, or the gradient card when that service is unavailable; your own artwork is never overwritten. An edited caption or an existing hold is kept, a published post is recorded with `Record instagram post <id> <url>` so the queue drains, `Release instagram hold <post-id>` (also `Clear instagram hold <id>`, or the Store page's `Release hold` button) writes `released_at` into the same file so a held post becomes READY again, and an optional `Rewrite Instagram posts` pass puts the caption through the selected local model first; a rewrite may only state numbers the product record or the draft already contains. Every caption, YouTube description and exported listing carries a checkout link tagged for its channel (`utm_source`, `utm_medium`, `utm_campaign=<product-id>`) while the product record keeps the plain link.
+- Write a YouTube content pack for a product: title options, description, tags, thumbnail text and script beats, ready for a recording you upload yourself.
+- Save agent teams (1–6 bots with roles, optional models and instructions) on the Agent teams page and run them with `/bots <team-id> :: <task>`; bots run in order as text-only calls.
+- Save confirmed memory, inspect task evidence and cancel active work.
+- Open registered Windows applications and hand off URLs to your browser.
+- Monitor a separately installed CurbSentry service through an optional read-only adapter.
+- Write small Python projects, save each revision, run isolated tests and attempt bounded repairs from test evidence. See [Coding setup](docs/coding.md).
+
+Try `Help`, `Open Notepad`, `Read my website`, `Check my website`, `List files`, `Show my products`, `Generate Instagram posts`, `Create YouTube pack <id>`, `System health`, `What time is it?`, `What is 15% of 80?` or `Convert 10 km to miles`. These direct commands do not need model inference. Writing and more complex requests use your selected local model.
+
+Long requests to inspect a website for several security, privacy, SEO or compliance items now use a bounded check route with no Ollama request. The original request, public-page evidence, registered local product checks and remaining work are saved under `workspace/website_reports/compliance-*/`. A blocked website does not prevent the product checks. Up to ten local files are attempted, with 20 MB per-file and 60 MB batch limits; deferred product IDs are listed for separate checks. The task remains `needs_attention` because source implementation, hosting changes, legal review and store approval are separate work. See [compliance check scope](docs/compliance-checks.md).
+
+The website address is configured in Settings. Page reports and listing exports are saved locally. The local authenticated preview is available on demand; its routes, inputs and session rules are documented in [API_REFERENCE.md](API_REFERENCE.md). This desktop application has no hosting, Instagram or YouTube upload adapter, no public hosted agent endpoint, no live Ring camera connection and no background microphone capture. It does not publish website changes automatically. **Keep in tray** keeps it available while Windows is running and awake.
+
+## Personal data and backup
+
+The downloadable source ZIP backs up this application version. It does not contain your personal settings, memory, products, recordings or model weights, because those were not supplied as application source.
+
+Close Strident before copying `%LOCALAPPDATA%\PromptCopyStudioAgent` to your backup drive. That default folder contains `config.json` and `studio.sqlite3`, including saved memory, history, product records and drafts. If you changed the data directory in configuration, back up that directory instead. Also copy your configured workspace and actual product files, which remain at their selected paths.
+
+To restore on another Windows computer, extract the source ZIP and run `Install-Strident.cmd`. With Strident closed, restore your personal data to its configured location, restore the workspace/product files and adjust changed paths in Settings. Install Ollama and the selected model separately. Protect backups containing personal data or account connection keys.
+
+Do not commit configuration files, databases, account tokens, CurbSentry connection keys or customer files. A Gumroad token is held only for the current application session. CurbSentry and its recordings are separate from this repository. See [CurbSentry connection](docs/curbsentry.md).
+
+## Checks and troubleshooting
+
+The installer runs `verify_app.py`, which isolates the tests from your personal data. To run it again:
+
+```powershell
+.\.venv\Scripts\python.exe .\verify_app.py
+```
+
+Run `Test-Ollama.cmd` to test the configured model with a short, bounded request. An Ollama server responding to a version check does not establish that its selected model can generate a reply.
+
+Run `Verify-Idle.cmd` for a thirty-second console CPU sample. It uses temporary app data, blocks and counts attempted Ollama requests, and reports only the console process. It does not measure microphone hardware or other processes. `inspect_directory.py` inventories this project by default and writes reports without moving or deleting inspected files.
+
+Run `Verify-Manifest.cmd` after changing any shipped file: in a git checkout it compares `SHA256SUMS.txt` with the tracked tree and lists a file that is missing, extra, altered or still untracked, and `Verify-Manifest.cmd --write` regenerates the manifest in the committed order once the new files are added to git. In an installed copy, which has no git history, the same command compares the folder with the shipped manifest in both directions and names a file that is missing, altered or added; it cannot regenerate the manifest there. `Launch-Strident.cmd` runs `guard_strident.py --integrity` on every start, which hashes the files the manifest lists and refuses an unexpected Python file; the manifest check covers the whole folder and adds the `SHA256SUMS.sig` verification.
+
+[Verification](docs/verification.md) records the checks run for 3.3.21 and their limits; records from earlier builds are kept, clearly dated, in [verification history](docs/history/verification.md). Windows shortcuts, tray behavior, actual model speed and live account operations still require checks on the Windows computer.
+
+## Source and licenses
+
+The source was assembled from the Strident component of the supplied repaired package. Older standalone modules, legacy archiving tools, historical benchmark output, unused artwork, screenshots and the separate storefront/CurbSentry applications are excluded. Data-format imports remain for compatibility. No new upstream authorship comparison or legal clearance was performed.
+
+Application source is covered by [LICENSE.md](LICENSE.md). Dependencies have their own licenses in `licenses/` and [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md). The active portrait and shortcut icon use supplied Strident artwork, which has separate ownership terms under LICENSE.md.
+
+## Update the existing installation
+
+Extract the package separately, run Apply-Strident-Update.cmd and select the existing folder containing main.py and .venv. If Strident is open from that folder the updater lists the processes and offers to close them. After the copy it checks the dependency pins, the file hashes, that `main` and the agent modules import headlessly, and one direct command against temporary data; the full test suite stays with the installer and CI. The updater backs up source, rolls source back on failure, reinstalling the dependency versions the installation had before the update. Files the new package no longer ships are removed and kept in the backup; settings and databases are never touched. Launch the selected folder and confirm the build and source folder in the task log header, for example `Strident.AI 3.3.21 | Source folder: ...`. The desktop shortcut points at the folder whose installer created it.
+
+## Release signing
+
+`SHA256SUMS.txt` carries a detached signature in `SHA256SUMS.sig` (RSA PKCS#1 v1.5, SHA-256), so a package cannot present a different manifest without a matching signature from the release key. The public key ships as `release_key.json`; the private key never leaves the release PC.
+
+Signing a release, on the owner's PC:
+
+```powershell
+.\Verify-Manifest.cmd --write
+.\Sign-Release.ps1
+```
+
+```powershell
+.\Sign-Release.ps1 -Verify
+```
+
+The first time only, `-CreateKey` creates the private key (`release-key.private.xml`, which git ignores) and writes `release_key.json`, and prints the key block below to paste here. It stops without signing: `release_key.json` is a shipped file the manifest does not list until it is rebuilt, so a signature taken now could never verify. Run `git add release_key.json`, then `Verify-Manifest.cmd --write`, then `.\Sign-Release.ps1` and `.\Sign-Release.ps1 -Verify`.
+
+**Published release key**
+
+```
+none yet. Paste the release_key.json line printed by ".\Sign-Release.ps1 -CreateKey" here.
+Until a key is published, releases are accepted unsigned, as they are today.
+```
+
+The update checks `SHA256SUMS.sig` with the `release_key.json` installed by the previous release. Once an installation has that key, its own `apply_update.py` - the copy the launch guard hashes - performs the check and the copy, so a patched updater inside a replaced package cannot skip it. An unsigned package, a package signed by another key, and a key under 2048 bits are all refused before any file is copied.
+
+What that does and does not protect:
+
+- It protects the update path: a tampered package is refused by installed code, but only as far as the installed key goes.
+- It does not protect the first signed installation, which still trusts the key inside that same package, nor an installation whose `release_key.json` was replaced. Running any script from a download is running code from that download.
+
+A new key is not accepted automatically: to rotate, replace `release_key.json` in each installation once, deliberately.
+
+`verify_manifest.py`, `Verify-Manifest.cmd` and CI refuse a commit that ships `release_key.json` without a matching `SHA256SUMS.sig`, so the key cannot land unsigned.
+
+Check-Strident.cmd saves Downloads/Strident_Diagnostics.json with actual build/route evidence and a bounded text-only test of the exact selected model. Use --offline for no model calls or --command-file path.txt to inspect a supplied task route. The task text/history and keys are omitted from the diagnostic.
+
+## Guarded recovery for a Windows copy that will not open
+
+Use the [guarded recovery instructions](docs/guarded-recovery.md). Extract the updated package into a new folder, run Recover-Strident.cmd, then Launch-Strident.cmd there. This preserves existing user data and captures startup errors. It does not disable security tools or promise protection from all other software.
