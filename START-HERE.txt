@@ -1,0 +1,146 @@
+STRIDENT.AI 3.3.44 DESKTOP UPDATE
+
+Windows: Install-Strident.cmd, then Launch-Strident.cmd.
+Mac: In Terminal, enter the extracted app folder, then run:
+  bash Install-Strident.command
+  bash Launch-Strident.command
+
+Read docs/desktop-recovery.md for installation and live acceptance.
+Setup and Ollama: SETUP.md. Settings keys and config.json: CONFIG.md.
+Keep the previous installation until this one passes live use.
+Your personal settings and projects are not reset.
+
+This build handles Qt callback exceptions without aborting the window.
+An exception still means the affected action failed. Review its message.
+3.3.31: Install-Strident.cmd verifies the install on Windows instead of reporting
+failure after five platform-dependent tests; no assertion was relaxed.
+3.3.32: A typed tool name such as system_health, and a wake word after an app name
+such as "open notepad strident", now take their direct routes instead of the model.
+3.3.33: Starting Strident from a folder other than the desktop shortcut's target prints a
+BUILD NOTICE naming the running build and folder and the installed build and folder, and says
+whether this copy is older. Starting the shortcut's own folder prints nothing.
+3.3.34: That notice compares the resolved folders, so a Windows 8.3 shortcut path or the macOS
+/var alias is not reported as a different copy; CI runs the full suite on Windows and the
+release-tag dry run works under Windows PowerShell 5.1 again.
+3.3.35: A compliance check reports a host's browser cookie challenge instead of solving it; the
+direct website tools still read the site in Settings through its challenge, and the blocker names
+"Check my website" and "read <url>" as the way to read a gated host.
+3.3.36: An update checks that the desktop shortcut starts the folder it just updated and offers to
+retarget it, or create one, when it still names an older copy; a scripted update prints the
+Create-Desktop-Shortcut.cmd command instead of asking.
+3.3.37: Tag-Strident-Release.ps1 searches fetched refs when it resolves a release commit, so the
+fetch it reports can find a commit that is only on origin in an installed copy.
+3.3.38: Releases are signed from this build on; Verify-Manifest.cmd and CI refuse a tree whose
+manifest changed after signing, and one that ships release_key.json without a signature.
+3.3.39: The integrity check names a tracked file that SHA256SUMS.txt does not list instead of
+skipping it; the three committed .cpgz launcher archives are removed.
+3.3.40: A launcher .cmd opened from inside the downloaded ZIP, where Windows extracted only
+that file, says to extract the whole ZIP instead of failing in PowerShell.
+3.3.41: Launch-Strident.cmd and Apply-Strident-Update.cmd opened from inside the downloaded ZIP
+say to extract the whole ZIP instead of reporting a missing environment or a Python error.
+3.3.42: A launcher .cmd with its companion file missing says the folder is not a complete
+Strident folder and to extract the whole ZIP, whether it came from the ZIP preview or was
+copied out on its own.
+3.3.43: pypdf is pinned to 6.21.4, clearing the ten open high-severity advisories for
+malformed PDFs in the Store page page-count audit.
+3.3.44: A request to optimize this device is answered from measured CPU, memory, disk and
+settings, naming the settings worth changing; it reads no network and calls no model, so a
+slow CPU cannot turn it into a multi-minute wait.
+
+3.3.6: text requests are answered without being forced through tools; the model
+wait, context and reply budgets are larger; streamed text is journaled in batches;
+and saved agent teams are available on the Agent teams page or with /bots.
+3.3.7: a writing request with an explicit save/update clause keeps its action tool;
+the one-time default migration no longer re-raises a later 512-token output or
+4096-token context choice; the Agent teams page keeps unsaved bot edits.
+3.3.8: 3.3.4 installations migrate their 120-second model wait to 240 seconds
+and 180-second worker wait to 300 seconds once; a timeout message names the
+setting to raise; the phone settings page allows the same waits as desktop.
+3.3.9: Apply-Strident-Update accepts the Mac launchers and diagnostics files in
+the package again; CI rejects a release whose SHA256SUMS.txt manifest no longer
+matches the source tree; the build, this file and the manifest all report 3.3.9.
+3.3.10: "open netflix", "open youtube", "open gmail" and similar named sites go to
+the default browser instead of asking you to register an app; other names still use
+Settings > Apps, and a registered app with the same name still launches.
+3.3.11: "Generate instagram posts" writes a caption and card per saved product into
+your Instagram content folder and queues it for manual upload; "Create youtube pack
+<id>" writes title options, description, tags, thumbnail text and script beats into
+the workspace. Both use saved product records, need no account and upload nothing.
+3.3.11: "Rewrite instagram posts" and "Rewrite youtube pack <id>" run the same drafts
+through your selected local model for a human voice, fall back to the template when no
+model can answer, and keep the caption and description limits.
+3.3.12: "Audit product <id>" also fetches the checkout link and records its HTTP
+status, final address and content type. A link that errors or answers 400 or above
+fails the check and blocks the listing export; a page that answers is not proof a
+purchase completes.
+3.3.12: "Prepare next Instagram post" checks the card and caption against Instagram's published
+limits (4:5 to 1.91:1, JPEG/PNG up to 8 MB, 1-20 images, 2,200 characters, 30 hashtags) and
+refuses a post that would fail, naming the problem.
+3.3.12: The Store page has buttons for Instagram drafts, model rewrite, YouTube pack, prepare next
+post and record published post; no console typing needed.
+3.3.12: "Release instagram hold <id>" writes released_at into state.json so a held post is READY
+again; the Store page has the same button.
+3.3.12: "Record instagram post <id> <url>" records a published post in the content folder's
+state.json, so "Prepare next Instagram post" moves on instead of repeating it; the URL is
+your own report, not an account check.
+3.3.12: Every caption, YouTube description and exported listing carries a checkout link
+tagged for its channel (utm_source, utm_medium, utm_campaign=<product-id>), so Gumroad and
+site analytics can tell the channels apart; the product record keeps the plain link.
+3.3.12: A model rewrite may only state numbers the product record or the draft already
+contains; one that invents a price or page count is sent back once, then the template
+is used. Instagram drafts use one image per product from your local image service for
+the card, with no text drawn on it; the gradient card is kept when that service is
+not running, and card art you supplied yourself is never replaced.
+3.3.13: The Website, Write and debug Python and Agent teams pages scroll, so their buttons
+and fields keep their full size instead of being squeezed or cut off in a small window.
+3.3.14: A question that needs current facts ("What is the weather today in Columbia, Missouri?",
+"What's the price of the new iPhone?", "Who won the game?", "Any news?") searches the web and
+shows the titles, snippets and URLs instead of asking the local model; a stated page is read
+directly. Writing and ordinary conversation are unchanged.
+3.3.15: A routed failure prints once as a log line and once as the final status; for example
+"coding_error: ..." followed by "NEEDS ATTENTION: ..." instead of the same sentence three times.
+The tool evidence entry is unchanged.
+3.3.16: A successful /code or /testcode run prints one line per tool and the final status; the saved
+path and test output appear once, in the task pane's reply and TOOL EVIDENCE section, and the
+evidence entries are unchanged. Search results still print their titles, snippets and URLs.
+3.3.17: The console prints a reply only when it is answer text, never when it restates tool output,
+so a multi-step direct command prints its tool lines and final status once each. Task detail stays
+in the task pane, and the evidence entries are unchanged.
+3.3.18: Verify-Manifest.cmd works in an installed copy without git: it checks every file in the
+folder against SHA256SUMS.txt and names one that was changed, deleted or added. The launch guard
+still checks those hashes before the app starts.
+3.3.19: A weather question goes to a weather endpoint that geocodes the place and names it back, so
+"weather today in Columbia, Missouri" answers for that place instead of another city. A web search
+with no usable results says so plainly and stops instead of letting the model guess.
+3.3.20: An update checks the copied files, imports and one direct command instead of running the
+whole test suite, and it offers to close a running Strident before it copies.
+3.3.21: The time, today's date, plain arithmetic and unit conversion are answered from this
+computer's clock and a calculator, with no model call and no web search.
+3.3.22: Sign-Release.ps1 -CreateKey creates the release key and release_key.json only. Run
+git add release_key.json, then Verify-Manifest.cmd --write, then Sign-Release.ps1 to sign.
+3.3.23: Tag-Strident-Release.ps1 tags the newest commit that reports the version and has a
+matching SHA256SUMS.sig, and stops instead of tagging an unsigned commit once a key ships.
+3.3.24: CI names a missing or stale SHA256SUMS.sig as a signature problem, with the same message
+as the dedicated signature step, instead of reporting SHA256SUMS.txt as out of date.
+3.3.25: A weather question the endpoint cannot resolve names the place it did not recognise,
+instead of failing with a bare HTTP 500; other service errors name their status.
+3.3.26: A weather question drops a trailing "Strident"/"Strident.AI" from the place, so
+"temp in columbia, missouri strident" asks for Columbia, Missouri instead of a name the
+weather endpoint cannot resolve.
+3.3.27: A marketing-content request that names your website reads the page and your saved
+product records before writing, so the answer uses real site facts instead of the model
+guessing; a page that cannot be read writes nothing.
+3.3.28: A compliance check now reads the website in Settings even when that host requires a
+browser cookie, using the same rule as the direct website tools; any other host's challenge
+is still reported instead of worked around.
+3.3.29: A command that starts with "Strident", such as "Strident open Notepad", now runs as a
+direct command instead of waiting for the model; a later mention of the name and commands with
+a second action are unchanged.
+3.3.30: A marketing write grounded in your website is answered as writing even when the page
+text contains words like "buy" or "download"; it no longer ends as "No action was performed"
+with the content unused.
+
+Releasing: run .\Tag-Strident-Release.ps1 -DryRun first, then .\Tag-Strident-Release.ps1.
+-DryRun reports the commit it would tag without creating or pushing a tag.
+
+Passing automated checks does not verify your installed Ollama model.

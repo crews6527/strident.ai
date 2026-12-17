@@ -1,0 +1,363 @@
+#requires -Version 5.1
+<#
+.SYNOPSIS
+    Creates, pushes and verifies the annotated release tag for a Strident.AI build.
+
+.DESCRIPTION
+    Release-tag step for this repository, kept in source so it does not have to be
+    retyped. With no arguments the script:
+
+      1. reads the version from pcs_agent/__init__.py;
+      2. resolves the release commit from the version itself: an existing vX.Y.Z tag
+         whose build reports that version, otherwise the newest commit that reports
+         __version__ = "X.Y.Z" and carries a matching SHA256SUMS.sig. A later signed
+         commit on the branch tip does not have to be passed by hand, and the commit
+         that only set the version is not chosen once a release key exists;
+      3. refuses to tag a commit whose pcs_agent/__init__.py reports a different version;
+      4. creates the annotated tag vX.Y.Z at that commit only when it is missing;
+      5. pushes just that tag ref to the remote; and
+      6. confirms with git ls-remote that the remote reports the tag on that commit.
+
+    A commit carrying release_key.json must also carry a matching SHA256SUMS.sig, or the
+    script refuses to tag it. The signature result is recorded in the annotated tag message.
+    Once release_key.json ships in this checkout, resolution requires a matching signature:
+    if no commit for the version has one, the script stops and names the commit that reports
+    the version without a usable signature, instead of tagging an unsigned commit. Before
+    the first release key exists there is nothing to verify, so the commit that set
+    __version__ is tagged and recorded as unsigned.
+
+    Re-running is safe. An existing local tag is accepted only when it already points
+    at the release commit, and a tag already published at that commit is not pushed
+    again. A tag that points somewhere else stops the script instead of being moved.
+    The script does not create a GitHub release page and does not move any branch.
+
+.PARAMETER Version
+    Release version such as 3.3.9. Defaults to pcs_agent.__version__.
+
+.PARAMETER Commit
+    Commit the tag must point at, for example c0a782b. Defaults to the release commit
+    of the current version: the commit an existing vX.Y.Z tag already points at,
+    otherwise the newest commit that reports the version and carries a matching
+    release signature, or, before a release key ships, the commit that set __version__.
+
+.PARAMETER Remote
+    Git remote that receives the tag. Defaults to origin.
+
+.PARAMETER DryRun
+    Resolves the version and the release commit, checks that the commit reports that
+    version, and prints what would happen, but creates no tag, pushes nothing, and
+    reads no remote refs. Use it to prove the no-argument commit resolution works
+    without publishing a release tag.
+
+.PARAMETER VerifySignature
+    Check the release signature of the resolved commit and exit 0 or 1 without creating
+    or pushing a tag. With a release_key.json in that commit the manifest must carry a
+    matching SHA256SUMS.sig; without one the commit is reported as unsigned, which the
+    tag message also records.
+
+.EXAMPLE
+    .\Tag-Strident-Release.ps1 -VerifySignature
+
+.EXAMPLE
+    .\Tag-Strident-Release.ps1 -DryRun
+
+.EXAMPLE
+    .\Tag-Strident-Release.ps1 -Commit c0a782b
+
+.EXAMPLE
+    .\Tag-Strident-Release.ps1 -Version 3.4.0 -Commit origin/strident.ai
+#>
+[CmdletBinding()]
+param(
+    [string]$Version = '',
+    [string]$Commit = '',
+    [string]$Remote = 'origin',
+    [switch]$DryRun,
+    [switch]$VerifySignature
+)
+
+$RepoRoot = $PSScriptRoot
+
+function Get-RemoteTagCommit {
+    param([string]$Name)
+    $lines = @(& git ls-remote $Remote "refs/tags/$Name" "refs/tags/$Name^{}" 2>$null)
+    if ($LASTEXITCODE -ne 0) { throw "Could not read tags from $Remote." }
+    $base = [regex]::Escape("refs/tags/$Name")
+    # An annotated tag has a ^{} peeled ref pointing at the commit; prefer that.
+    foreach ($line in $lines) {
+        if ($line -match ('^([0-9a-fA-F]+)\t' + $base + '\^\{\}$')) { return $matches[1] }
+    }
+    foreach ($line in $lines) {
+        if ($line -match ('^([0-9a-fA-F]+)\t' + $base + '$')) { return $matches[1] }
+    }
+    return $null
+}
+
+function Get-BuildVersionText {
+    param([string]$Sha)
+    $text = (& git show ($Sha + ':pcs_agent/__init__.py') 2>$null)
+    if ($LASTEXITCODE -ne 0) { return $null }
+    return ($text -join "`n")
+}
+
+$script:ResolutionProblem = ''
+
+function Find-ReleaseCommit {
+    param([string]$Tag, [string]$Version)
+    $script:ResolutionProblem = ''
+    $pattern = '__version__\s*=\s*"' + [regex]::Escape($Version) + '"'
+
+    # An existing tag at a matching build is the release commit by definition.
+    $tagged = (& git rev-parse -q --verify "refs/tags/$Tag^{commit}" 2>$null)
+    if ($LASTEXITCODE -eq 0 -and $tagged) {
+        $taggedSha = ($tagged | Select-Object -First 1).Trim()
+        $taggedText = Get-BuildVersionText $taggedSha
+        if ($taggedText -and $taggedText -match $pattern) { return $taggedSha }
+    }
+
+    # Otherwise prefer the newest commit that reports this version and carries a matching
+    # signature. Commits that touch the version or the key files are the candidates: a signed
+    # release commit can change nothing but release_key.json, SHA256SUMS.txt and SHA256SUMS.sig.
+    # --all includes the remote-tracking refs a fetch just updated, so an installed copy whose
+    # HEAD is an older commit still finds the release commit the fetch brought in.
+    $history = @(& git log --all HEAD --format=%H -- 'pcs_agent/__init__.py' 'release_key.json' 'SHA256SUMS.sig' 2>$null)
+    $setVersion = $null
+    $reasons = @()
+    foreach ($candidate in $history) {
+        $sha = $candidate.Trim()
+        if (-not $sha) { continue }
+        $text = Get-BuildVersionText $sha
+        if (-not $text -or $text -notmatch $pattern) { continue }
+
+        $state = Get-CommitSignatureState $sha
+        if ($state.Kind -eq 'verified') { return $sha }
+        if ($state.Kind -eq 'invalid') { $reasons += ('commit ' + $sha + ' reports ' + $Version + ' but ' + $state.Text.TrimEnd('.')) }
+
+        # The commit that introduced this version, for a release with no key yet.
+        if (-not $setVersion) {
+            $parentText = Get-BuildVersionText ($sha + '^')
+            if (-not $parentText -or $parentText -notmatch $pattern) { $setVersion = $sha }
+        }
+    }
+
+    if ($reasons.Count -gt 0) {
+        $script:ResolutionProblem = 'No commit reports version ' + $Version + ' with a matching SHA256SUMS.sig, so there is no signed release commit to tag: ' + ($reasons -join '; ') + '. Sign that commit with Sign-Release.ps1, commit SHA256SUMS.sig with it, fetch ' + $Remote + ' if it is not here, and run this again.'
+        return $null
+    }
+    if ($setVersion -and (Test-CheckoutShipsKey)) {
+        $script:ResolutionProblem = 'No commit reports version ' + $Version + ' with a matching SHA256SUMS.sig, so there is no signed release commit to tag. This checkout ships release_key.json, so it will not tag an unsigned commit: sign the release manifest with Sign-Release.ps1, commit SHA256SUMS.sig with it, and run this again.'
+        return $null
+    }
+    return $setVersion
+}
+
+function Read-CommitFileBytes {
+    param([string]$Sha, [string]$Path)
+    $info = New-Object System.Diagnostics.ProcessStartInfo
+    $info.FileName = 'git'
+    $info.Arguments = 'cat-file blob ' + $Sha + ':' + $Path
+    $info.UseShellExecute = $false
+    $info.WorkingDirectory = $RepoRoot  # ProcessStartInfo ignores Push-Location
+    $info.RedirectStandardOutput = $true
+    $info.RedirectStandardError = $true
+    $process = [System.Diagnostics.Process]::Start($info)
+    $buffer = New-Object System.IO.MemoryStream
+    try {
+        $process.StandardOutput.BaseStream.CopyTo($buffer)
+        $process.WaitForExit()
+        if ($process.ExitCode -ne 0) { return $null }
+        return ,($buffer.ToArray())
+    } finally {
+        $buffer.Dispose()
+        $process.Dispose()
+    }
+}
+
+function Test-ReleaseSignature {
+    param([string]$Sha)
+    $manifest = Read-CommitFileBytes $Sha 'SHA256SUMS.txt'
+    if ($null -eq $manifest) { throw "Commit $Sha does not contain SHA256SUMS.txt." }
+    $keyBytes = Read-CommitFileBytes $Sha 'release_key.json'
+    if ($null -eq $keyBytes) {
+        return 'Release signature: none (no release_key.json in this commit, so packages install unsigned).'
+    }
+
+    $key = [Text.Encoding]::UTF8.GetString($keyBytes) | ConvertFrom-Json
+    $hex = ([string]$key.n).Trim()
+    if ($hex -notmatch '^[0-9a-fA-F]+$') { throw "release_key.json in commit $Sha does not hold a usable modulus." }
+    if ($hex.Length % 2) { $hex = '0' + $hex }
+    $modulus = New-Object byte[] ($hex.Length / 2)
+    for ($i = 0; $i -lt $modulus.Length; $i++) { $modulus[$i] = [Convert]::ToByte($hex.Substring($i * 2, 2), 16) }
+    $bits = ($modulus.Length - 1) * 8
+    $top = [int]$modulus[0]
+    while ($top -gt 0) { $bits++; $top = $top -shr 1 }
+    if ($bits -lt 2048) { throw "release_key.json in commit $Sha uses a $bits-bit modulus; a release key must be at least 2048 bits." }
+
+    $signatureBytes = Read-CommitFileBytes $Sha 'SHA256SUMS.sig'
+    if ($null -eq $signatureBytes) {
+        throw "SHA256SUMS.sig is missing from commit $Sha while release_key.json is present. Run Sign-Release.ps1 and commit the signature with the manifest."
+    }
+    $signature = [Text.Encoding]::UTF8.GetString($signatureBytes) | ConvertFrom-Json
+    if ($signature.key_id -ne $key.key_id) {
+        throw "SHA256SUMS.sig in commit $Sha belongs to '$($signature.key_id)', not to '$($key.key_id)'."
+    }
+    $mismatch = "SHA256SUMS.sig in commit $Sha does not match SHA256SUMS.txt. Regenerate the manifest, sign it with Sign-Release.ps1, and commit both."
+
+    $size = $modulus.Length
+    $digestInfo = [byte[]](0x30, 0x31, 0x30, 0x0d, 0x06, 0x09, 0x60, 0x86, 0x48, 0x01, 0x65, 0x03, 0x04, 0x02, 0x01, 0x05, 0x00, 0x04, 0x20)
+    $digest = [Security.Cryptography.SHA256]::Create().ComputeHash($manifest)
+    $expected = New-Object byte[] $size
+    $expected[1] = 1
+    $fill = $size - 3 - $digestInfo.Length - $digest.Length
+    for ($i = 0; $i -lt $fill; $i++) { $expected[2 + $i] = 0xff }
+    [Array]::Copy($digestInfo, 0, $expected, 2 + $fill + 1, $digestInfo.Length)
+    [Array]::Copy($digest, 0, $expected, 2 + $fill + 1 + $digestInfo.Length, $digest.Length)
+
+    try { $raw = [Convert]::FromBase64String([string]$signature.signature) } catch { throw $mismatch }
+    $value = New-Object byte[] ($size + 1)
+    for ($i = 0; $i -lt $raw.Length -and $i -lt $size; $i++) { $value[$i] = $raw[$raw.Length - 1 - $i] }
+    $mod = New-Object byte[] ($size + 1)
+    for ($i = 0; $i -lt $size; $i++) { $mod[$i] = $modulus[$size - 1 - $i] }
+    Add-Type -AssemblyName System.Numerics
+    $m = [System.Numerics.BigInteger]::ModPow([System.Numerics.BigInteger]::new($value), [System.Numerics.BigInteger]::new([long]$key.e), [System.Numerics.BigInteger]::new($mod))
+    $mBytes = $m.ToByteArray()
+    $block = New-Object byte[] $size
+    for ($i = 0; $i -lt $mBytes.Length -and $i -lt $size; $i++) { $block[$size - 1 - $i] = $mBytes[$i] }
+    for ($i = 0; $i -lt $size; $i++) { if ($block[$i] -ne $expected[$i]) { throw $mismatch } }
+    return "Release signature: verified with key '$($key.key_id)' (rsa-sha256, $bits-bit modulus)."
+}
+
+function Get-CommitSignatureState {
+    # Whether this commit ships release_key.json, and whether its signature verifies.
+    param([string]$Sha)
+    if ($null -eq (Read-CommitFileBytes $Sha 'SHA256SUMS.txt')) {
+        return [pscustomobject]@{ Kind = 'none'; Text = "Commit $Sha does not contain SHA256SUMS.txt, so it has no release signature." }
+    }
+    if ($null -eq (Read-CommitFileBytes $Sha 'release_key.json')) {
+        return [pscustomobject]@{ Kind = 'none'; Text = "Release signature: none (no release_key.json in commit $Sha, so packages install unsigned)." }
+    }
+    try { $text = Test-ReleaseSignature $Sha } catch {
+        return [pscustomobject]@{ Kind = 'invalid'; Text = [string]$_.Exception.Message }
+    }
+    if ($text -like 'Release signature: verified*') { return [pscustomobject]@{ Kind = 'verified'; Text = $text } }
+    return [pscustomobject]@{ Kind = 'invalid'; Text = $text }
+}
+
+function Test-CheckoutShipsKey {
+    # Whether the checkout being tagged from ships release_key.json. `git ls-tree` exits 0
+    # with no output when the path is absent, while `git cat-file -e` writes a fatal line on
+    # stderr that Windows PowerShell 5.1 turns into a terminating error under
+    # $ErrorActionPreference = 'Stop' (seen in CI with git 2.56).
+    $listed = @(& git ls-tree --name-only HEAD 'release_key.json' 2>$null)
+    return ($LASTEXITCODE -eq 0 -and $listed -contains 'release_key.json')
+}
+
+Push-Location $RepoRoot
+try {
+    if (-not (Get-Command git -ErrorAction SilentlyContinue)) { throw 'git is not installed or not on PATH.' }
+
+    $initFile = Join-Path $RepoRoot 'pcs_agent/__init__.py'
+    if (-not (Test-Path -LiteralPath $initFile)) { throw 'pcs_agent/__init__.py was not found next to this script.' }
+
+    if (-not $Version) {
+        $found = Select-String -LiteralPath $initFile -Pattern '^__version__\s*=\s*"([0-9]+\.[0-9]+\.[0-9]+)"' | Select-Object -First 1
+        if (-not $found) { throw 'Could not read __version__ = "x.y.z" from pcs_agent/__init__.py.' }
+        $Version = $found.Matches[0].Groups[1].Value
+    }
+    if ($Version -notmatch '^[0-9]+\.[0-9]+\.[0-9]+$') { throw "Not a release version: '$Version'." }
+    $tag = 'v' + $Version
+
+    if ($Commit) {
+        $resolved = (& git rev-parse -q --verify "$Commit^{commit}" 2>$null)
+        if (($LASTEXITCODE -ne 0 -or -not $resolved) -and $DryRun) {
+            throw "Commit '$Commit' was not found in this clone. A dry run does not fetch; run without -DryRun or fetch $Remote first."
+        }
+        if ($LASTEXITCODE -ne 0 -or -not $resolved) {
+            Write-Host "Commit '$Commit' is not in this clone; fetching $Remote..."
+            & git fetch $Remote 2>&1 | Out-Null
+            if ($LASTEXITCODE -ne 0) { throw "git fetch $Remote failed." }
+            $resolved = (& git rev-parse -q --verify "$Commit^{commit}" 2>$null)
+            if ($LASTEXITCODE -ne 0 -or -not $resolved) { throw "Commit '$Commit' was not found after fetching $Remote." }
+        }
+        $sha = ($resolved | Select-Object -First 1).Trim()
+    } else {
+        $sha = Find-ReleaseCommit $tag $Version
+        if (-not $sha -and $script:ResolutionProblem) { throw $script:ResolutionProblem }
+        if (-not $sha -and -not $DryRun) {
+            Write-Host "The release commit for $Version is not in this clone; fetching $Remote..."
+            & git fetch $Remote 2>&1 | Out-Null
+            if ($LASTEXITCODE -ne 0) { throw "git fetch $Remote failed. Confirm this clone can read $Remote, then run this again." }
+            $sha = Find-ReleaseCommit $tag $Version
+            if (-not $sha -and $script:ResolutionProblem) { throw $script:ResolutionProblem }
+        }
+        if (-not $sha) {
+            throw "Could not find a commit that reports __version__ = ""$Version"" in pcs_agent/__init__.py. Pass -Commit."
+        }
+        Write-Host "Resolved release commit $sha for $Version."
+    }
+
+    $build = Get-BuildVersionText $sha
+    if (-not $build) { throw "Commit $sha does not contain pcs_agent/__init__.py." }
+    $expected = '__version__\s*=\s*"' + [regex]::Escape($Version) + '"'
+    if ($build -notmatch $expected) {
+        throw "Commit $sha does not report version $Version. Tag the commit whose build version matches, or pass -Version."
+    }
+
+    $signature = Test-ReleaseSignature $sha
+    Write-Host $signature
+    if ($VerifySignature) {
+        Write-Host "SIGNATURE OK: commit $sha is ready to tag as $tag." -ForegroundColor Green
+        $global:LASTEXITCODE = 0
+        return
+    }
+
+    if ($DryRun) {
+        & git rev-parse -q --verify "refs/tags/$tag" 2>$null | Out-Null
+        if ($LASTEXITCODE -eq 0) {
+            $existing = (& git rev-parse -q --verify "refs/tags/$tag^{commit}" 2>$null)
+            if ($LASTEXITCODE -ne 0) { throw "Tag $tag exists but does not resolve to a commit." }
+            $existing = ($existing | Select-Object -First 1).Trim()
+            if ($existing -ne $sha) { throw "Tag $tag already exists at $existing, not $sha." }
+            Write-Host "Dry run: $tag already exists at $sha, so there is nothing to create."
+        } else {
+            Write-Host "Dry run: would create annotated tag $tag at $sha and push refs/tags/$tag to $Remote."
+        }
+        Write-Host "DRY RUN OK: $Version resolves to $sha. No tag was created and nothing was pushed." -ForegroundColor Green
+        $global:LASTEXITCODE = 0
+        return
+    }
+
+    & git rev-parse -q --verify "refs/tags/$tag" 2>$null | Out-Null
+    if ($LASTEXITCODE -ne 0) {
+        $message = "Strident.AI $Version" + [Environment]::NewLine + [Environment]::NewLine + $signature
+        & git tag -a $tag $sha -m $message
+        if ($LASTEXITCODE -ne 0) { throw "Could not create tag $tag." }
+        Write-Host "Created annotated tag $tag at $sha."
+    } else {
+        $existing = (& git rev-parse -q --verify "refs/tags/$tag^{commit}" 2>$null)
+        if ($LASTEXITCODE -ne 0) { throw "Tag $tag exists but does not resolve to a commit." }
+        $existing = ($existing | Select-Object -First 1).Trim()
+        if ($existing -ne $sha) { throw "Tag $tag already exists at $existing, not $sha. Nothing was pushed." }
+        Write-Host "Tag $tag already exists at $sha."
+    }
+
+    $remoteSha = Get-RemoteTagCommit $tag
+    if ($remoteSha) {
+        if ($remoteSha -ne $sha) { throw "$Remote already has $tag at $remoteSha, not $sha. Nothing was pushed." }
+        Write-Host "$Remote already has $tag at $sha."
+    } else {
+        & git push $Remote "refs/tags/$tag"
+        if ($LASTEXITCODE -ne 0) { throw "git push $Remote refs/tags/$tag failed. Confirm you can push to this repository." }
+        Write-Host "Pushed $tag to $Remote."
+        $remoteSha = Get-RemoteTagCommit $tag
+        if (-not $remoteSha) { throw "$Remote does not list $tag after the push." }
+        if ($remoteSha -ne $sha) { throw "$Remote has $tag at $remoteSha, expected $sha." }
+    }
+
+    Write-Host "OK: $Remote has $tag on $sha (Strident.AI $Version)." -ForegroundColor Green
+} catch {
+    Write-Host ("STOPPED: " + $_.Exception.Message) -ForegroundColor Red
+    exit 1
+} finally {
+    Pop-Location
+}
