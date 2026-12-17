@@ -1,9 +1,14 @@
-"""A download that is not the archive the tag hashes is refused, with what to do said plainly.
+"""A download that is not the archive the release names is refused, with what to do said plainly.
 
-The tag is a real annotated tag in a scratch repository, so the checker reads it with
-`git cat-file tag` and the test needs no network.
+Most cases run the checker as a subprocess against a real annotated tag in a scratch
+repository, so no network is touched. The tag-only fallback to the release notes is exercised
+in process with the GitHub reader replaced, because the notes live on GitHub and the check
+must not depend on it being reachable.
 """
+import contextlib
 import hashlib
+import io
+import os
 import subprocess
 import sys
 import tempfile
@@ -12,9 +17,13 @@ import zipfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT))
+import verify_release_download as checker  # noqa: E402
+
 CHECKER = ROOT/'verify_release_download.py'
 TAG = 'v9.9.9'
 NAME = 'strident-ai-9.9.9.zip'
+NOTES_SOURCE = 'GitHub (api.github.com)'
 
 
 def git(cwd, *args):
@@ -57,10 +66,34 @@ class ReleaseDownloadCheckTests(unittest.TestCase):
         message.write_text('\n'.join(lines) + '\n', encoding='utf-8')
         git(self.repository, 'tag', '-a', name, '-F', str(message))
 
+    def notes(self, digest=None, name=NAME):
+        lines = ['Strident.AI 9.9.9 desktop release.', '', 'Download: ' + name]
+        if digest:
+            lines.append('SHA-256: ' + digest)
+        return '\n'.join(lines) + '\n'
+
     def check(self, archive, tag=TAG):
         return subprocess.run([sys.executable, str(CHECKER), str(archive), tag],
                               cwd=self.repository, capture_output=True, text=True,
                               encoding='utf-8', errors='replace', timeout=60)
+
+    def check_with_notes(self, answer, tag='v9.9.7'):
+        """Run main() with the release-notes reader replaced by answer: (body, source, problems)."""
+        original = checker.release_notes
+        checker.release_notes = lambda repo, name: answer
+        stdout, stderr = io.StringIO(), io.StringIO()
+        previous = os.getcwd()
+        os.chdir(self.repository)
+        try:
+            with contextlib.redirect_stdout(stdout), contextlib.redirect_stderr(stderr):
+                try:
+                    status = checker.main([str(self.archive), tag])
+                except SystemExit as exit:
+                    status = exit.code
+        finally:
+            os.chdir(previous)
+            checker.release_notes = original
+        return status, stdout.getvalue() + stderr.getvalue()
 
     def test_the_released_archive_is_accepted(self):
         result = self.check(self.archive)
@@ -95,13 +128,50 @@ class ReleaseDownloadCheckTests(unittest.TestCase):
         self.assertIn('truncated', output)
         self.assertIn('Download ' + NAME + ' again', output)
 
-    def test_a_tag_without_a_hash_says_so_instead_of_installing(self):
-        self.tag('v9.9.8', None)
-        result = self.check(self.archive, 'v9.9.8')
-        output = result.stdout + result.stderr
-        self.assertEqual(result.returncode, 2, output)
-        self.assertIn('v9.9.8 has no SHA256 line', output)
+    def test_a_tag_without_a_hash_falls_back_to_the_release_notes(self):
+        self.tag('v9.9.7', None)
+        status, output = self.check_with_notes(
+            (self.notes(self.digest), NOTES_SOURCE, []))
+        self.assertEqual(status, 0, output)
+        self.assertIn('OK: ' + NAME + ' is the archive v9.9.7 names.', output)
+        self.assertIn('SHA256: ' + self.digest, output)
+        self.assertIn('Hash read from ' + NOTES_SOURCE, output)
+        self.assertIn('The tag v9.9.7 carries no SHA256 line, so this hash is the one in the '
+                      'release notes.', output)
+
+    def test_release_notes_that_hash_different_bytes_are_refused(self):
+        self.tag('v9.9.7', None)
+        other = '1' * 64
+        status, output = self.check_with_notes((self.notes(other), NOTES_SOURCE, []))
+        self.assertEqual(status, 1, output)
+        self.assertIn('REFUSED: this file is not the archive the release notes name.', output)
+        self.assertIn('expected SHA256: %s  (from the release notes, read from %s)'
+                      % (other, NOTES_SOURCE), output)
+        self.assertIn('actual   SHA256: ' + self.digest, output)
+        self.assertIn('releases/download/v9.9.7/' + NAME, output)
+        self.assertIn('1. Delete this file.', output)
+
+    def test_neither_the_tag_nor_the_notes_publish_a_hash(self):
+        self.tag('v9.9.7', None)
+        status, output = self.check_with_notes((self.notes(None), NOTES_SOURCE, []))
+        self.assertEqual(status, 2, output)
+        self.assertIn('v9.9.7 has no SHA256 line', output)
+        self.assertIn('the release notes publish none either', output)
         self.assertIn('ask the publisher', output)
+        self.assertIn('The release notes say:', output)
+        self.assertIn('Download: ' + NAME, output)
+
+    def test_unreadable_notes_do_not_stand_in_for_a_hash(self):
+        self.tag('v9.9.7', None)
+        problems = ['api.github.com answered HTTP 404 for repos/x/y/releases/tags/v9.9.7',
+                    'gh api repos/x/y/releases/tags/v9.9.7 failed: HTTP 404']
+        status, output = self.check_with_notes((None, None, problems))
+        self.assertEqual(status, 2, output)
+        self.assertIn('release notes could not be read', output)
+        self.assertIn('api.github.com answered HTTP 404', output)
+        self.assertIn('gh api repos/x/y/releases/tags/v9.9.7 failed', output)
+        self.assertIn('ask the publisher', output)
+        self.assertIn('Message the tag carries:', output)
 
     def test_a_missing_file_is_named(self):
         result = self.check(self.root/'absent.zip')
