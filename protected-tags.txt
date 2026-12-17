@@ -1,0 +1,3 @@
+# Tags that must never be moved or deleted. One per line.
+v3.3.9
+v3.3.12
