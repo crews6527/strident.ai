@@ -1,0 +1,376 @@
+name: Verify Strident recovery
+on:
+  push:
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  manifest:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Check the committed manifest
+        run: |
+          python3 - <<'PY'
+          import pathlib
+          import subprocess
+          import sys
+
+          import apply_update
+
+          try:
+              listed = apply_update.manifest_files(pathlib.Path('.'))
+          except apply_update.SignatureError as error:
+              # A signature problem is not a stale manifest: name it as the second step does.
+              sys.exit('This commit ships release_key.json, so it must carry a matching '
+                       'SHA256SUMS.sig: %s' % error)
+          except ValueError as error:
+              sys.exit('SHA256SUMS.txt is out of date: %s' % error)
+          except OSError as error:
+              sys.exit('SHA256SUMS.txt lists a file that is missing: %s' % error)
+          listed.pop('SHA256SUMS.txt')  # the manifest cannot hash itself
+          listed.pop('SHA256SUMS.sig', None)  # nor can anything cover its own signature
+          tracked = subprocess.run(
+              ['git', 'ls-files', '-z'], check=True, capture_output=True, text=True
+          ).stdout.split('\0')
+          shipped = {name for name in tracked if name and apply_update.shipped_file(name)}
+          missing = sorted(shipped - set(listed))
+          extra = sorted(set(listed) - shipped)
+          if missing or extra:
+              print('SHA256SUMS.txt does not match the tracked source tree.')
+              for name in missing:
+                  print('  tracked but not listed: ' + name)
+              for name in extra:
+                  print('  listed but not tracked: ' + name)
+              sys.exit(1)
+          print('SHA256SUMS.txt covers all %d tracked source files.' % len(listed))
+          PY
+      - name: Refuse a commit that ships a key without a matching signature
+        run: |
+          python3 - <<'PY'
+          import pathlib
+          import sys
+
+          import verify_manifest
+
+          found = verify_manifest.signature_problems(pathlib.Path('.'))
+          if found:
+              print('This commit ships release_key.json, so SHA256SUMS.txt must carry a matching SHA256SUMS.sig:')
+              for message in found:
+                  print('  ' + message)
+              sys.exit(1)
+          print('Release signature: no key in this commit, or SHA256SUMS.sig verifies.')
+          PY
+      - name: Check the version contract
+        run: python3 check_version_contract.py
+      - name: Run the release checklist
+        run: python3 check_release.py
+  verify:
+    needs: manifest
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-15-intel]
+    runs-on: ${{ matrix.os }}
+    env:
+      QT_QPA_PLATFORM: offscreen
+      PYTHONUTF8: '1'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          fetch-depth: 0  # full history so the release-tag dry run resolves the version commit
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install Linux Qt system libraries
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y libegl1 libopengl0 libxkbcommon0 libgl1 libfontconfig1
+      - run: python -m pip install -r requirements.txt
+      - run: python -m pip check
+      - run: python verify_app.py
+      - run: python verify_idle.py --seconds 5 --output idle-result.json
+      - run: python -I guard_strident.py --check
+      - name: Run the full unit suite
+        if: runner.os == 'Linux'
+        run: python -m unittest discover -s tests -v
+      - name: Exercise Mac installer and native desktop window
+        if: runner.os == 'macOS'
+        env:
+          STRIDENT_TEST_QT_PLATFORM: cocoa
+        run: |
+          bash Install-Strident.command
+          .venv/bin/python -m unittest discover -s tests -p test_entrypoint.py -v
+      - name: Exercise native Windows desktop window
+        if: runner.os == 'Windows'
+        env:
+          STRIDENT_TEST_QT_PLATFORM: windows
+        run: python -m unittest discover -s tests -p test_entrypoint.py -v
+      - name: Parse Windows recovery and release scripts
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          foreach ($file in 'Recover-Strident.ps1', 'Tag-Strident-Release.ps1') {
+            $errors = $null
+            $tokens = $null
+            [System.Management.Automation.Language.Parser]::ParseFile((Join-Path $PWD $file), [ref]$tokens, [ref]$errors) | Out-Null
+            if ($errors.Count) { $errors | Format-List; exit 1 }
+          }
+      - name: Dry-run the release tag script with no arguments
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $before = @(& git tag --list)
+          & .\Tag-Strident-Release.ps1 -DryRun
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $after = @(& git tag --list)
+          $created = @(Compare-Object -ReferenceObject $before -DifferenceObject $after)
+          if ($created.Count -ne 0) {
+            Write-Host 'The dry run changed the local tags:'
+            $created | Format-Table | Out-String | Write-Host
+            exit 1
+          }
+          Write-Host 'Release commit resolution works and no tag was created.'
+      - name: Dry-run the release tag script under Windows PowerShell 5.1
+        if: runner.os == 'Windows'
+        shell: powershell
+        run: |
+          Write-Host ('Windows PowerShell ' + $PSVersionTable.PSVersion)
+          if ($PSVersionTable.PSVersion.Major -ne 5) { throw 'This step must run in Windows PowerShell 5.1, the shell the .cmd wrappers and the tagging PC use.' }
+          $before = @(& git tag --list)
+          & .\Tag-Strident-Release.ps1 -DryRun
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $after = @(& git tag --list)
+          $created = @(Compare-Object -ReferenceObject $before -DifferenceObject $after)
+          if ($created.Count -ne 0) {
+            Write-Host 'The dry run changed the local tags:'
+            $created | Format-Table | Out-String | Write-Host
+            exit 1
+          }
+          Write-Host 'Windows PowerShell 5.1 resolved the release commit and created no tag.'
+      - name: Smoke-test the release tag signature check
+        if: runner.os == 'Windows'
+        shell: powershell
+        run: |
+          Write-Host ('Windows PowerShell ' + $PSVersionTable.PSVersion)
+          & powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\tests\tag_signature_smoke.ps1
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Exercise Windows environment recovery
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $env:LOCALAPPDATA = Join-Path $env:RUNNER_TEMP 'strident-recovery-test'
+          & powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\Recover-Strident.ps1
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          & .\.venv\Scripts\python.exe -I guard_strident.py --check
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+  windows-update:
+    needs: manifest
+    runs-on: windows-latest
+    timeout-minutes: 25
+    env:
+      PYTHONUTF8: '1'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          fetch-depth: 0  # the v3.3.9 tag is the synthetic older installation
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Confirm the Python launcher the updater wrapper calls
+        shell: pwsh
+        run: |
+          py -3.12 -V
+          if ($LASTEXITCODE -ne 0) { throw 'Apply-Strident-Update.cmd runs py -3.12, so the py launcher must resolve Python 3.12 on this runner.' }
+      - name: Build an older installation from the v3.3.9 tag and a second copy for the rollback test
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $work = Join-Path $env:RUNNER_TEMP 'strident-update-flow'
+          if (Test-Path -LiteralPath $work) { Remove-Item -LiteralPath $work -Recurse -Force }
+          New-Item -ItemType Directory -Path $work | Out-Null
+          $package = $env:GITHUB_WORKSPACE
+          $pristine = Join-Path $work 'pristine'
+
+          $archive = Join-Path $work 'v3.3.9.tar'
+          & git archive --format=tar -o $archive v3.3.9
+          if ($LASTEXITCODE -ne 0) { throw 'Could not export tag v3.3.9. The checkout must fetch tags (fetch-depth: 0).' }
+          New-Item -ItemType Directory -Path $pristine | Out-Null
+          tar -xf $archive -C $pristine
+          if ($LASTEXITCODE -ne 0) { throw 'tar could not extract the v3.3.9 package.' }
+
+          # Dropped files are whatever the shipped 3.3.9 manifest lists and this package does not.
+          function Get-ManifestNames([string]$root) {
+            @(Get-Content -LiteralPath (Join-Path $root 'SHA256SUMS.txt') | Where-Object { $_ -match '  ' } | ForEach-Object { ($_ -split '  ', 2)[1] })
+          }
+          $oldNames = Get-ManifestNames $pristine
+          $newNames = Get-ManifestNames $package
+          $dropped = @($oldNames | Where-Object { $newNames -notcontains $_ })
+          if ($dropped.Count -eq 0) { throw 'v3.3.9 lists no file this package drops, so there is nothing to prove.' }
+          Write-Host ("v3.3.9 ships {0} files this package drops:" -f $dropped.Count)
+          $dropped | ForEach-Object { Write-Host ('  ' + $_) }
+          $dropped | ConvertTo-Json | Set-Content -LiteralPath (Join-Path $work 'dropped.json')
+
+          $hashes = @{}
+          foreach ($rel in $dropped) { $hashes[$rel] = (Get-FileHash -LiteralPath (Join-Path $pristine $rel) -Algorithm SHA256).Hash }
+          $hashes | ConvertTo-Json | Set-Content -LiteralPath (Join-Path $work 'dropped-hashes.json')
+          $keep = @{}
+          foreach ($rel in @('config.json', 'studio.sqlite3', 'sentinel-personal.txt')) {
+            $path = Join-Path $pristine $rel
+            New-Item -ItemType Directory -Force -Path (Split-Path -Parent $path) | Out-Null
+            Set-Content -LiteralPath $path -Value ('personal ' + $rel) -Encoding ASCII
+            $keep[$rel] = (Get-FileHash -LiteralPath $path -Algorithm SHA256).Hash
+          }
+          $keep | ConvertTo-Json | Set-Content -LiteralPath (Join-Path $work 'personal-hashes.json')
+          (Get-FileHash -LiteralPath (Join-Path $pristine 'SHA256SUMS.txt') -Algorithm SHA256).Hash.ToLower() |
+            Set-Content -LiteralPath (Join-Path $work 'old-manifest.txt') -Encoding ASCII
+
+          python -m venv (Join-Path $pristine '.venv')
+          $python = Join-Path $pristine '.venv\Scripts\python.exe'
+          & $python -m pip install --disable-pip-version-check --quiet -r (Join-Path $pristine 'requirements.txt')
+          if ($LASTEXITCODE -ne 0) { throw 'pip install for the v3.3.9 installation failed.' }
+          & $python -m pip check
+          if ($LASTEXITCODE -ne 0) { throw 'The v3.3.9 installation has inconsistent dependencies.' }
+
+          foreach ($name in 'old', 'bad') {
+            robocopy $pristine (Join-Path $work $name) /E /NFL /NDL /NJH /NJS | Out-Null
+            if ($LASTEXITCODE -ge 8) { throw "robocopy into $name failed: $LASTEXITCODE" }
+          }
+          Write-Host 'Two copies of a real v3.3.9 installation are ready.'
+      - name: Run Apply-Strident-Update.cmd and check the dropped files are pruned
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $work = Join-Path $env:RUNNER_TEMP 'strident-update-flow'
+          $package = $env:GITHUB_WORKSPACE
+          $old = Join-Path $work 'old'
+          $dropped = @(Get-Content -LiteralPath (Join-Path $work 'dropped.json') -Raw | ConvertFrom-Json)
+          $hashes = Get-Content -LiteralPath (Join-Path $work 'dropped-hashes.json') -Raw | ConvertFrom-Json
+          $keep = Get-Content -LiteralPath (Join-Path $work 'personal-hashes.json') -Raw | ConvertFrom-Json
+
+          # The wrapper prompts for the target and ends in pause, so it reads stdin from a file.
+          $targetFile = Join-Path $work 'target-old.txt'
+          Set-Content -LiteralPath $targetFile -Value $old -Encoding ASCII
+          $log = Join-Path $work 'update-prune.log'
+          $runner = Join-Path $work 'run-prune.cmd'
+          Set-Content -LiteralPath $runner -Encoding ASCII -Value @(
+            '@echo off',
+            ('call "' + (Join-Path $package 'Apply-Strident-Update.cmd') + '" < "' + $targetFile + '" > "' + $log + '" 2>&1'),
+            'exit /b 0'
+          )
+          & cmd.exe /c $runner
+          $output = Get-Content -LiteralPath $log -Raw
+          Write-Host $output
+          if ($output -notmatch 'file integrity, imports and one direct command passed') {
+            throw 'Apply-Strident-Update.cmd did not report a successful update, so its verification failed.'
+          }
+
+          $fail = @()
+          foreach ($rel in $dropped) {
+            if (Test-Path -LiteralPath (Join-Path $old $rel)) { $fail += "dropped file still present: $rel" }
+          }
+          $backup = Get-ChildItem -LiteralPath (Join-Path $old 'backups') -Directory -ErrorAction SilentlyContinue | Sort-Object LastWriteTime -Descending | Select-Object -First 1
+          if (-not $backup) {
+            $fail += 'no update backup was created'
+          } else {
+            Write-Host ('Update backup: ' + $backup.FullName)
+            foreach ($rel in $dropped) {
+              $saved = Join-Path $backup.FullName $rel
+              if (-not (Test-Path -LiteralPath $saved)) { $fail += "backup is missing the removed file: $rel" }
+              elseif ((Get-FileHash -LiteralPath $saved -Algorithm SHA256).Hash -ne $hashes.$rel) { $fail += "backup copy differs from the removed file: $rel" }
+            }
+            $index = Get-Content -LiteralPath (Join-Path $backup.FullName 'restore-index.json') -Raw | ConvertFrom-Json
+            $difference = Compare-Object -ReferenceObject @($dropped | Sort-Object) -DifferenceObject @($index.removed_files | Sort-Object)
+            if ($difference) { $fail += 'restore-index.json removed_files does not match the dropped files' }
+          }
+          foreach ($name in $keep.PSObject.Properties.Name) {
+            $path = Join-Path $old $name
+            if (-not (Test-Path -LiteralPath $path)) { $fail += "personal file removed: $name" }
+            elseif ((Get-FileHash -LiteralPath $path -Algorithm SHA256).Hash -ne $keep.$name) { $fail += "personal file changed: $name" }
+          }
+          if (-not (Test-Path -LiteralPath (Join-Path $old 'SETUP.md'))) { $fail += 'this package did not install SETUP.md' }
+          if (-not (Test-Path -LiteralPath (Join-Path $old 'docs/history/verification.md'))) { $fail += 'this package did not install docs/history/verification.md' }
+          if ($fail.Count) { $fail | ForEach-Object { Write-Host $_ }; throw 'The update did not prune the dropped files as expected.' }
+
+          $env:LOCALAPPDATA = Join-Path $work 'localappdata'
+          Push-Location $old
+          & (Join-Path $old '.venv\Scripts\python.exe') -I guard_strident.py --check
+          $guard = $LASTEXITCODE
+          Pop-Location
+          if ($guard -ne 0) { throw 'guard_strident.py --check rejected the updated installation.' }
+          Write-Host "PASS: $($dropped.Count) files v3.3.9 shipped are pruned, personal files intact, backup and restore index complete, guard check passed."
+      - name: Fail verification and check the update rolls back completely
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $work = Join-Path $env:RUNNER_TEMP 'strident-update-flow'
+          $package = $env:GITHUB_WORKSPACE
+          $bad = Join-Path $work 'bad'
+          $broken = Join-Path $work 'package-broken'
+          $dropped = @(Get-Content -LiteralPath (Join-Path $work 'dropped.json') -Raw | ConvertFrom-Json)
+          $hashes = Get-Content -LiteralPath (Join-Path $work 'dropped-hashes.json') -Raw | ConvertFrom-Json
+          $keep = Get-Content -LiteralPath (Join-Path $work 'personal-hashes.json') -Raw | ConvertFrom-Json
+          $oldManifest = (Get-Content -LiteralPath (Join-Path $work 'old-manifest.txt') -Raw).Trim()
+
+          # A package whose copied runtime cannot be imported: the real verify() fails after the copy,
+          # because the import smoke test loads these modules and the manifest still hashes the file.
+          robocopy $package $broken /E /XD .git .venv /NFL /NDL /NJH /NJS | Out-Null
+          if ($LASTEXITCODE -ge 8) { throw "robocopy into the failing package failed: $LASTEXITCODE" }
+          Set-Content -LiteralPath (Join-Path $broken 'pcs_agent\runtime.py') -Value 'raise SystemExit("simulated import failure")' -Encoding ASCII
+          $hash = (Get-FileHash -LiteralPath (Join-Path $broken 'pcs_agent\runtime.py') -Algorithm SHA256).Hash.ToLower()
+          $manifest = Join-Path $broken 'SHA256SUMS.txt'
+          $lines = @(Get-Content -LiteralPath $manifest | ForEach-Object { if ($_ -match '  pcs_agent/runtime\.py$') { $hash + '  pcs_agent/runtime.py' } else { $_ } })
+          # Change one pin too, so the rollback has to put a real dependency version back.
+          $requirements = Join-Path $broken 'requirements.txt'
+          (Get-Content -LiteralPath $requirements) -replace '^pyaes==.+$', 'pyaes==1.6.0' | Set-Content -LiteralPath $requirements -Encoding ASCII
+          $pinHash = (Get-FileHash -LiteralPath $requirements -Algorithm SHA256).Hash.ToLower()
+          $lines = @($lines | ForEach-Object { if ($_ -match '  requirements\.txt$') { $pinHash + '  requirements.txt' } else { $_ } })
+          Set-Content -LiteralPath $manifest -Value $lines -Encoding ASCII
+
+          $targetFile = Join-Path $work 'target-bad.txt'
+          Set-Content -LiteralPath $targetFile -Value $bad -Encoding ASCII
+          $log = Join-Path $work 'update-rollback.log'
+          $runner = Join-Path $work 'run-rollback.cmd'
+          Set-Content -LiteralPath $runner -Encoding ASCII -Value @(
+            '@echo off',
+            ('call "' + (Join-Path $broken 'Apply-Strident-Update.cmd') + '" < "' + $targetFile + '" > "' + $log + '" 2>&1'),
+            'exit /b 0'
+          )
+          & cmd.exe /c $runner
+          $output = Get-Content -LiteralPath $log -Raw
+          Write-Host $output
+          if ($output -notmatch 'STOPPED') { throw 'The updater did not stop when its verification failed.' }
+          if ($output -notmatch 'Source changes rolled back') { throw 'The updater did not report a rollback.' }
+          if ($output -notmatch 'Dependencies restored') { throw 'The updater did not reinstall the previous dependency versions.' }
+
+          $fail = @()
+          foreach ($rel in $dropped) {
+            $path = Join-Path $bad $rel
+            if (-not (Test-Path -LiteralPath $path)) { $fail += "removed file was not restored: $rel" }
+            elseif ((Get-FileHash -LiteralPath $path -Algorithm SHA256).Hash -ne $hashes.$rel) { $fail += "restored file differs from the v3.3.9 original: $rel" }
+          }
+          foreach ($name in $keep.PSObject.Properties.Name) {
+            $path = Join-Path $bad $name
+            if (-not (Test-Path -LiteralPath $path)) { $fail += "personal file removed by the rollback: $name" }
+            elseif ((Get-FileHash -LiteralPath $path -Algorithm SHA256).Hash -ne $keep.$name) { $fail += "personal file changed by the rollback: $name" }
+          }
+          foreach ($rel in @('SETUP.md', 'verify_manifest.py', 'docs/history/verification.md')) {
+            if (Test-Path -LiteralPath (Join-Path $bad $rel)) { $fail += "a file this package added survived the rollback: $rel" }
+          }
+          if ((Get-FileHash -LiteralPath (Join-Path $bad 'SHA256SUMS.txt') -Algorithm SHA256).Hash.ToLower() -ne $oldManifest) { $fail += 'the v3.3.9 manifest was not restored' }
+          $expectedPin = (Select-String -LiteralPath (Join-Path $bad 'requirements.txt') -Pattern '^pyaes==(.+)$').Matches[0].Groups[1].Value
+          $installedPin = (& (Join-Path $bad '.venv\Scripts\python.exe') -c "import importlib.metadata as m; print(m.version('pyaes'))").Trim()
+          Write-Host ("pyaes pin: requirements {0}, installed {1}" -f $expectedPin, $installedPin)
+          if ($installedPin -ne $expectedPin) { $fail += "dependency rollback left pyaes $installedPin instead of $expectedPin" }
+          if ($fail.Count) { $fail | ForEach-Object { Write-Host $_ }; throw 'The rollback did not restore the v3.3.9 installation.' }
+
+          $env:LOCALAPPDATA = Join-Path $work 'localappdata'
+          Push-Location $bad
+          & (Join-Path $bad '.venv\Scripts\python.exe') -I guard_strident.py --check
+          $guard = $LASTEXITCODE
+          Pop-Location
+          if ($guard -ne 0) { throw 'guard_strident.py --check rejected the rolled-back installation.' }
+          Write-Host 'PASS: a failed verification restored every v3.3.9 file, removed the ones this package added, and left an installation the guard accepts.'
