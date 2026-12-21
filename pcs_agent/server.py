@@ -11,7 +11,7 @@ from .auth import Accounts
 from .config import save,validate
 from .provider import Ollama
 
-EDITABLE={'image_url','workspace','store_url','model','text_model','num_ctx','num_predict','model_timeout','task_timeout','max_task_seconds','keep_alive'}
+EDITABLE={'image_url','workspace','store_url','model','text_model','num_ctx','num_predict','model_timeout','task_timeout','max_task_seconds','keep_alive','work_offline'}
 class ConsoleServer:
     def __init__(self,config,runtime,port=None):
         if not config.get('preview_key') or len(config['preview_key']) < 32:
@@ -85,7 +85,7 @@ class ConsoleServer:
                     if path in files:
                         name=files[path];raw=(Path(__file__).resolve().parent.parent/'web'/name).read_bytes()
                         return self.send_data(200,raw,{'html':'text/html; charset=utf-8','js':'text/javascript; charset=utf-8','css':'text/css; charset=utf-8'}[name.rsplit('.',1)[1]])
-                    if path=='/api/me':return self.send_data(200,self.account)
+                    if path=='/api/me':return self.send_data(200,{**self.account,'work_offline':bool(owner.config.get('work_offline'))})
                     if path=='/api/tasks':return self.send_data(200,self.runtime.store.tasks())
                     if path=='/api/events':
                         q=parse_qs(u.query);ident=q.get('task',[''])[0];self.runtime.store.get(ident)
@@ -118,7 +118,7 @@ class ConsoleServer:
                         token,account=owner.accounts.login(data.get('username'),data.get('password'),self.client_address[0])
                         secure='; Secure' if self.headers.get('Host','').split(':')[0] not in ('localhost','127.0.0.1') else ''
                         self.set_cookie='strident_session='+token+'; HttpOnly; SameSite=Strict; Path=/; Max-Age=28800'+secure
-                        return self.send_data(200,account)
+                        return self.send_data(200,{**account,'work_offline':bool(owner.config.get('work_offline'))})
                     if path=='/api/logout':
                         owner.accounts.logout(self.token)
                         self.set_cookie='strident_session=; HttpOnly; SameSite=Strict; Path=/; Max-Age=0'

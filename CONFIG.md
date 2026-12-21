@@ -107,6 +107,32 @@ file; keep it private. `Enable-Phone.cmd` generates one with `secrets.token_urls
 your Tailscale `.ts.net` hostname to `preview_hosts` and starts `tailscale serve` on
 `http://127.0.0.1:<preview_port>`; `Enable-Phone.cmd --disable` turns that off again.
 
+### Offline use
+
+| Key | Default | Accepted values | Settings label |
+| --- | --- | --- | --- |
+| `work_offline` | `false` | `true` or `false` (JSON boolean) | **Work offline** |
+
+When `work_offline` is `true`, the console shows a `LOCAL ONLY` status and blocks tools that
+use the internet: `search_web`, `read_web`, `check_web`, `weather`, `open_url`, `open_store`,
+`store_website`, `website_audit`, `website_links`, `store_audit`, `store_export_listing`,
+`gumroad_products` and the website compliance route. A blocked request returns a clear message
+that points to Settings. The browser and phone console Settings page has the
+same toggle, shows the same `LOCAL ONLY` status, and returns the same blocked-tool message.
+Local tools, the local Ollama model, files, memory and drafts keep working.
+
+### Local voice
+
+| Key | Default | Accepted values | Settings label |
+| --- | --- | --- | --- |
+| `speak_replies` | `false` | `true` or `false` (JSON boolean) | **Speech output** |
+
+Voice input and speech output use only the local Windows speech components (`System.Speech`).
+**Start voice input** starts microphone dictation with the local Windows speech recognizer;
+**Stop voice input** stops it. **Speak reply** reads the latest reply with the local Windows
+speech synthesizer. When `speak_replies` is `true`, each completed reply is read aloud too.
+No cloud voice service is used, and no microphone is active until you press Start voice input.
+
 ### Version markers
 
 | Key | Default | Rules |
@@ -124,6 +150,8 @@ Close Strident first, then edit `config.json` as a JSON object, for example:
   "settings_revision": 3,
   "ollama_url": "http://127.0.0.1:11434",
   "model": "qwen3.5:2b",
+  "work_offline": false,
+  "speak_replies": false,
   "num_ctx": 8192,
   "workspace": "C:\\Users\\you\\Documents\\PromptCopyStudio"
 }

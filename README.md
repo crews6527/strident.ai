@@ -305,6 +305,10 @@ Try `Help`, `Open Notepad`, `Read my website`, `Check my website`, `List files`,
 
 Long requests to inspect a website for several security, privacy, SEO or compliance items now use a bounded check route with no Ollama request. The original request, public-page evidence, registered local product checks and remaining work are saved under `workspace/website_reports/compliance-*/`. A blocked website does not prevent the product checks. Up to ten local files are attempted, with 20 MB per-file and 60 MB batch limits; deferred product IDs are listed for separate checks. The task remains `needs_attention` because source implementation, hosting changes, legal review and store approval are separate work. See [compliance check scope](docs/compliance-checks.md).
 
+Turn on **Work offline** in Settings to block web tools and show a local-only status. The browser and phone console Settings page has the same toggle and `LOCAL ONLY` status. Local tools and the local Ollama model still work, and a blocked web request returns a clear message that points to Settings.
+
+**Start voice input** starts local microphone dictation and changes to **Stop voice input** while listening. Recognized text is added to the command field. **Speak reply** reads the latest reply aloud, and **Speech output** in Settings reads completed replies automatically. Both use the local Windows speech components (`System.Speech`). No cloud voice service is used, and no microphone is active until you press Start voice input.
+
 The website address is configured in Settings. Page reports and listing exports are saved locally. The local authenticated preview is available on demand; its routes, inputs and session rules are documented in [API_REFERENCE.md](API_REFERENCE.md). This desktop application has no hosting, Instagram or YouTube upload adapter, no public hosted agent endpoint, no live Ring camera connection and no background microphone capture. It does not publish website changes automatically. **Keep in tray** keeps it available while Windows is running and awake.
 
 ## Personal data and backup

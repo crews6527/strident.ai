@@ -9,7 +9,7 @@ from PyQt6.QtCore import Qt, QObject, QTimer, pyqtSignal
 from PyQt6.QtGui import QFont, QTextCursor, QIcon, QPixmap, QAction
 from PyQt6.QtWidgets import (QDialog, QFileDialog, QFormLayout, QFrame, QHBoxLayout,
     QLabel, QLineEdit, QListWidget, QListWidgetItem, QMainWindow, QMessageBox,
-    QPlainTextEdit, QPushButton, QComboBox, QSpinBox, QSplitter, QStackedWidget,
+    QPlainTextEdit, QPushButton, QCheckBox, QComboBox, QSpinBox, QSplitter, QStackedWidget,
     QTabWidget, QVBoxLayout, QWidget, QScrollArea, QSystemTrayIcon, QMenu)
 from .config import config_path, save, validate, import_rc1_settings
 from .provider import Ollama
@@ -21,6 +21,7 @@ from .curbsentry_ui import CurbSentryPage
 from .coding_ui import CodingPage
 from .bots_ui import BotsPage
 from . import __version__
+from .voice import VoiceListener, speak_text
 
 
 # A coding run reports each of these once; its saved paths and test output belong in the
@@ -81,9 +82,22 @@ def scrollable(page):
     return scroll
 
 
+def offline_status_text(config):
+    if config.get("work_offline"):
+        return "Work offline: ON\nStatus: LOCAL ONLY"
+    return "Work offline: off\nStatus: online tools enabled"
+
+
+def voice_status_text(config, listening=False):
+    input_text = "listening (local)" if listening else "off"
+    output_text = "on (local)" if config.get("speak_replies") else "off"
+    return "Voice input: " + input_text + "\nSpeech output: " + output_text
+
+
 class Bus(QObject):
     event = pyqtSignal(dict)
     models = pyqtSignal(dict)
+    voice = pyqtSignal(dict)
 
 
 class Settings(QDialog):
@@ -100,6 +114,14 @@ class Settings(QDialog):
         form = QFormLayout()
         self.address = QLineEdit(config["ollama_url"])
         form.addRow("Local Ollama", self.address)
+        self.offline = QCheckBox("Work offline (local only)")
+        self.offline.setChecked(bool(config.get("work_offline")))
+        self.offline.setToolTip("Blocks web search, page reading, weather, website checks, checkout checks, Gumroad sync and browser handoff. Local tools and the local model still work.")
+        form.addRow("Work offline", self.offline)
+        self.speak = QCheckBox("Speak replies aloud (local speech)")
+        self.speak.setChecked(bool(config.get("speak_replies")))
+        self.speak.setToolTip("Read task replies with the local Windows speech synthesizer. No cloud voice service is used.")
+        form.addRow("Speech output", self.speak)
         row = QHBoxLayout()
         self.models = QComboBox()
         self.models.setEditable(True)
@@ -250,7 +272,8 @@ class Settings(QDialog):
                     "text_model": self.text_models.currentText().strip(),
                     "workspace": self.workspace.text().strip(), "instagram_folder": self.instagram.text().strip(),
                     "store_url": self.store_url.text().strip(), "assistant_name": self.assistant_name.text().strip(),
-                    "apps": json.loads(self.apps.toPlainText()), "keep_alive": self.keep.currentText()}
+                    "apps": json.loads(self.apps.toPlainText()), "keep_alive": self.keep.currentText(),
+                    "work_offline": self.offline.isChecked(), "speak_replies": self.speak.isChecked()}
             data.update({k: s.value() for k, s in self.values.items()})
             self.config = validate(data)
             save(self.config)
@@ -268,8 +291,14 @@ class ConsoleWindow(QMainWindow):
         self.records = {}
         self.preview_server = None
         self.attachment = ""
+        self.listening = False
         self.bus = Bus()
         self.bus.event.connect(self.on_event)
+        self.bus.voice.connect(self.on_voice_event)
+        self.listener = VoiceListener(
+            lambda text: self.bus.voice.emit({"kind": "text", "text": text}),
+            lambda listening: self.bus.voice.emit({"kind": "state", "listening": listening}),
+            lambda error: self.bus.voice.emit({"kind": "error", "text": error}))
         self.setup_banner = None
         self.controller = None if preview else Controller(self.bus.event.emit, storage=State(config["data_dir"]))
         try:
@@ -320,7 +349,10 @@ class ConsoleWindow(QMainWindow):
         side.addWidget(label("Strident.AI", "teal", True))
         side.addWidget(label("Product records\nListing drafts\nInstagram content", "muted", True))
         side.addStretch()
-        side.addWidget(label("Voice is off\nUse Windows dictation on demand", "muted", True))
+        self.side_voice = label(voice_status_text(config, self.listening), "muted", True)
+        side.addWidget(self.side_voice)
+        self.side_offline = label(offline_status_text(config), "teal", True)
+        side.addWidget(self.side_offline)
         side.setSizeConstraint(QVBoxLayout.SizeConstraint.SetMinimumSize)
         sidebar_scroll = QScrollArea()
         sidebar_scroll.setWidgetResizable(True)
@@ -341,7 +373,9 @@ class ConsoleWindow(QMainWindow):
         self.console = QPlainTextEdit()
         self.console.setReadOnly(True)
         self.console.document().setMaximumBlockCount(1500)
-        self.console.setPlainText("Strident.AI is ready.\n\nNo task is running. No microphone is active.\n\nTry Open Notepad, Check my internet connection, or Help.\nSelect an installed local model in Settings for conversation and multi-step tasks.\n")
+        offline_note = ("Work offline is on. Web tools are blocked; local tools and the local model still work.\n\n"
+                        if config.get("work_offline") else "")
+        self.console.setPlainText("Strident.AI is ready.\n\n" + offline_note + "No task is running. No microphone is active until you press Start voice input.\n\nTry Open Notepad, Check my internet connection, or Help.\nSelect an installed local model in Settings for conversation and multi-step tasks.\n")
         self.logs = QPlainTextEdit()
         self.logs.setReadOnly(True)
         self.logs.document().setMaximumBlockCount(1500)
@@ -371,7 +405,8 @@ class ConsoleWindow(QMainWindow):
         listing.setReadOnly(True)
         listing.setPlainText("\n\n".join(f"{n}\n{d}" for n, d, _ in TOOLS) +
                 "\n\nCoding: use the Coding page or /code project-name describe the Python task. Tests execute only in Docker. Use sandbox status to check setup and /testcode project-name to retest saved code. The selected local model generates code; no model runs while idle." +
-                "\n\nMigration pending: Ring cameras, signed-in browser automation, legacy PDF/Office processing and speech playback. These are not advertised to the model as available.")
+                "\n\nVoice: Start voice input uses local Windows speech recognition; Speak reply uses local Windows speech synthesis. No cloud voice service is used and no microphone is active until you start it." +
+                "\n\nMigration pending: Ring cameras, signed-in browser automation and legacy PDF/Office processing. These are not advertised to the model as available.")
         tools_layout.addWidget(listing)
         self.pages.addWidget(tool_page)
         self.store_page = StorePage(self)
@@ -435,7 +470,11 @@ class ConsoleWindow(QMainWindow):
         health.addWidget(self.health)
         self.model_label = label("Model: " + (config["model"] or "not selected"), "muted", True)
         health.addWidget(self.model_label)
-        health.addWidget(label("Voice: off\nQueue: one active task\nIdle inference: off", "teal", True))
+        health.addWidget(label("Queue: one active task\nIdle inference: off", "teal", True))
+        self.health_voice = label(voice_status_text(config, self.listening), "teal", True)
+        health.addWidget(self.health_voice)
+        self.offline_label = label(offline_status_text(config), "teal", True)
+        health.addWidget(self.offline_label)
         check = QPushButton("Check web connection")
         check.clicked.connect(lambda: self.submit("Check my internet connection"))
         health.addWidget(check)
@@ -469,6 +508,14 @@ class ConsoleWindow(QMainWindow):
         dictate.setToolTip("Open Windows dictation (Win+H) for this command field.")
         dictate.clicked.connect(self.dictate)
         row.addWidget(dictate)
+        self.voice_button = QPushButton("Start voice input")
+        self.voice_button.setToolTip("Start or stop local microphone dictation. Audio is processed by the local Windows speech recognizer; no cloud service is used.")
+        self.voice_button.clicked.connect(self.toggle_voice)
+        row.addWidget(self.voice_button)
+        self.speak_button = QPushButton("Speak reply")
+        self.speak_button.setToolTip("Speak the latest reply with the local Windows speech synthesizer.")
+        self.speak_button.clicked.connect(self.speak_last)
+        row.addWidget(self.speak_button)
         row.addStretch()
         self.tray = None
         live_button = QPushButton("Live preview / phone")
@@ -527,6 +574,9 @@ class ConsoleWindow(QMainWindow):
                     self.preview_server.config = self.config
                     self.preview_server.runtime.config = self.config
                 self.model_label.setText("Model: " + (self.config["model"] or "not selected"))
+                self.offline_label.setText(offline_status_text(self.config))
+                self.side_offline.setText(offline_status_text(self.config))
+                self.update_voice_status()
                 self.site_label.setText(self.config["store_url"])
                 self.folder_label.setText(self.config["workspace"])
                 self.bots_page.refresh()
@@ -631,6 +681,8 @@ class ConsoleWindow(QMainWindow):
                 record["reply"] = event["reply"]
             self.console.appendPlainText(f"\n[{task_id}] {event['status'].replace('_', ' ').upper()}: {event['summary']}\n")
             self.latest.setText(event["summary"])
+            if not self.preview and self.config.get("speak_replies") and event.get("reply"):
+                self.speak_async(event["reply"])
         record["item"].setText(f"{record['status'].replace('_', ' ').upper()}\n{record['command'][:70]}")
         if self.queue_list.currentItem() == record["item"]:
             self.show_task(record["item"])
@@ -751,11 +803,80 @@ class ConsoleWindow(QMainWindow):
         send(0x48, 0, 2, 0)
         send(0x5B, 0, 2, 0)
 
+    def toggle_voice(self):
+        if self.listener.active:
+            self.listener.stop()
+            self.update_voice_status()
+            return
+        try:
+            self.listener.start()
+        except Exception as exc:
+            self.logs.appendPlainText("Voice: " + str(exc))
+            QMessageBox.warning(self, "Voice input needs attention", str(exc))
+            return
+        self.update_voice_status()
+
+    def on_voice_event(self, event):
+        kind = event.get("kind")
+        if kind == "state":
+            self.listening = bool(event.get("listening"))
+            self.voice_button.setText("Stop voice input" if self.listening else "Start voice input")
+            self.update_voice_status()
+        elif kind == "text":
+            text = str(event.get("text", "")).strip()
+            if text:
+                current = self.command.text().strip()
+                self.command.setText((current + " " + text).strip())
+                self.command.setFocus()
+                self.latest.setText("Voice input: " + text[:200])
+        elif kind == "error":
+            message = str(event.get("text", "")).strip()
+            if message:
+                self.logs.appendPlainText("Voice: " + message)
+                QMessageBox.warning(self, "Voice needs attention", message)
+
+    def update_voice_status(self):
+        text = voice_status_text(self.config, self.listening)
+        self.side_voice.setText(text)
+        self.health_voice.setText(text)
+
+    def speak_async(self, text):
+        text = str(text or "").strip()
+        if not text:
+            return
+        threading.Thread(target=self._speak_worker, args=(text[:12000],),
+                         name="strident-speech-output", daemon=True).start()
+
+    def _speak_worker(self, text):
+        try:
+            speak_text(text)
+        except Exception as exc:
+            self.bus.voice.emit({"kind": "error", "text": str(exc)})
+
+    def speak_last(self):
+        text = ""
+        item = self.queue_list.currentItem()
+        if item:
+            record = self.records.get(item.data(Qt.ItemDataRole.UserRole), {})
+            text = str(record.get("reply") or "")
+        if not text:
+            for record in reversed(list(self.records.values())):
+                if record.get("reply"):
+                    text = str(record["reply"])
+                    break
+        if not text.strip():
+            QMessageBox.information(self, "Nothing to speak yet",
+                                    "Run a task first. Speak reply reads its reply with the local speech synthesizer.")
+            return
+        self.speak_async(text)
+
     def closeEvent(self, event):
         if self.store_page.updating:
             QMessageBox.information(self, "Listing update in progress", "Wait for the account response before closing. If the request times out, check Gumroad before retrying.")
             event.ignore()
             return
+        if getattr(self, "listener", None):
+            self.listener.stop()
         self.timer.stop()
         if self.preview_server:
             self.preview_server.close()

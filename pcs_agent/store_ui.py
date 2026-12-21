@@ -10,6 +10,7 @@ from PyQt6.QtWidgets import (QWidget, QVBoxLayout, QHBoxLayout, QLabel, QPushBut
 from .store import Store
 from .storage import State
 from .gumroad import Gumroad
+from .tools import OFFLINE_MESSAGE
 
 
 class RemoteBus(QObject):
@@ -265,6 +266,8 @@ class StorePage(QWidget):
         try:
             if self.updating:
                 return
+            if self.console.config.get("work_offline"):
+                raise ValueError(OFFLINE_MESSAGE)
             if self.console.controller and self.console.controller.active:
                 raise ValueError("Wait for the active task to finish before reviewing a remote listing update.")
             p = self.store().state.product(self.current_id)

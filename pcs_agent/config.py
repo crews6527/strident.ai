@@ -27,6 +27,8 @@ DEFAULTS = {
     "apps": {},
     "instagram_folder": "",
     "store_url": "https://promptcopystudio.42web.io",
+    "work_offline": False,
+    "speak_replies": False,
     "assistant_name": "Strident",
     "curbsentry_bridge": "",
     "data_dir": str(Path(os.environ.get("LOCALAPPDATA", str(Path.home() / ".local" / "share"))) / "PromptCopyStudioAgent"),
@@ -64,6 +66,10 @@ def validate(data: dict) -> dict:
         raise ValueError('Preview hosts must be exact hostnames without ports or paths.')
     if result["keep_alive"] not in {"0", "30s", "1m", "5m"}:
         raise ValueError("Invalid keep_alive setting.")
+    if type(result["work_offline"]) is not bool:
+        raise ValueError("work_offline must be true or false.")
+    if type(result["speak_replies"]) is not bool:
+        raise ValueError("speak_replies must be true or false.")
     for name in ("model", "text_model"):
         if not isinstance(result[name], str) or len(result[name]) > 150:
             raise ValueError("Invalid model name.")

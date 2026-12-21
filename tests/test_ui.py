@@ -4,6 +4,7 @@ from pathlib import Path
 import tempfile
 import time
 import unittest
+from unittest.mock import patch
 from PyQt6.QtWidgets import QApplication, QPushButton, QScrollArea
 from pcs_agent.config import validate
 from pcs_agent.tools import direct_command
@@ -169,7 +170,60 @@ class UiTests(unittest.TestCase):
         # The default follows the machine's CPU count, capped at 8.
         self.assertEqual(dialog.values["num_thread"].value(), config["num_thread"])
         self.assertEqual(dialog.values["request_timeout"].value(), 15)
+        self.assertFalse(dialog.offline.isChecked())
         dialog.close()
+
+    def test_work_offline_setting_and_local_only_status(self):
+        with tempfile.TemporaryDirectory() as folder:
+            config = validate({"work_offline": True, "data_dir": folder})
+            dialog = Settings(config, self.window)
+            self.assertTrue(dialog.offline.isChecked())
+            dialog.offline.setChecked(False)
+            with patch("pcs_agent.ui.save") as save:
+                dialog.commit()
+            self.assertFalse(dialog.config["work_offline"])
+            save.assert_called_once()
+            offline = ConsoleWindow(config, preview=True)
+            try:
+                self.assertIn("LOCAL ONLY", offline.offline_label.text())
+                self.assertIn("LOCAL ONLY", offline.side_offline.text())
+                self.assertIn("Work offline is on", offline.console.toPlainText())
+            finally:
+                offline.close()
+                self.app.processEvents()
+            dialog = Settings(config, self.window)
+            dialog.offline.setChecked(True)
+            with patch("pcs_agent.ui.save"):
+                dialog.commit()
+            self.assertTrue(dialog.config["work_offline"])
+            dialog.close()
+
+    def test_voice_controls_and_speech_setting(self):
+        with tempfile.TemporaryDirectory() as folder:
+            config = validate({"speak_replies": True, "data_dir": folder})
+            dialog = Settings(config, self.window)
+            self.assertTrue(dialog.speak.isChecked())
+            dialog.speak.setChecked(False)
+            with patch("pcs_agent.ui.save"):
+                dialog.commit()
+            self.assertFalse(dialog.config["speak_replies"])
+            dialog.close()
+            window = ConsoleWindow(config, preview=True)
+            try:
+                self.assertEqual(window.voice_button.text(), "Start voice input")
+                self.assertIn("Voice input: off", window.side_voice.text())
+                self.assertIn("Speech output: on (local)", window.side_voice.text())
+                window.on_voice_event({"kind": "state", "listening": True})
+                self.assertEqual(window.voice_button.text(), "Stop voice input")
+                self.assertIn("listening (local)", window.health_voice.text())
+                window.on_voice_event({"kind": "text", "text": "open notepad"})
+                self.assertEqual(window.command.text(), "open notepad")
+                window.on_voice_event({"kind": "state", "listening": False})
+                self.assertEqual(window.voice_button.text(), "Start voice input")
+                self.assertIn("Voice input: off", window.health_voice.text())
+            finally:
+                window.close()
+                self.app.processEvents()
 
     def test_gui_to_worker_flow(self):
         self.window.close()

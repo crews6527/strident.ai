@@ -8,7 +8,7 @@ from unittest.mock import Mock, patch
 from pcs_agent.compliance import request_url
 from pcs_agent.config import load, save, validate
 from pcs_agent.content import marketing_site_request
-from pcs_agent.tools import ToolRunner, direct_command, live_data_request, PageText
+from pcs_agent.tools import ToolRunner, direct_command, live_data_request, PageText, OFFLINE_MESSAGE
 from pcs_agent.runtime import execute
 from inspect_directory import inventory, report
 
@@ -46,6 +46,20 @@ class ConfigTests(unittest.TestCase):
     def test_rejects_scripts_as_app(self):
         with self.assertRaises(ValueError):
             validate({"apps": {"script": str(Path.cwd() / "run.cmd")}})
+
+    def test_work_offline_defaults_off_and_requires_boolean(self):
+        self.assertFalse(validate({})["work_offline"])
+        self.assertTrue(validate({"work_offline": True})["work_offline"])
+        for value in ("true", 1, None):
+            with self.subTest(value=value), self.assertRaises(ValueError):
+                validate({"work_offline": value})
+
+    def test_speak_replies_defaults_off_and_requires_boolean(self):
+        self.assertFalse(validate({})["speak_replies"])
+        self.assertTrue(validate({"speak_replies": True})["speak_replies"])
+        for value in ("true", 1, None):
+            with self.subTest(value=value), self.assertRaises(ValueError):
+                validate({"speak_replies": value})
 
 
 class RoutingTests(unittest.TestCase):
@@ -302,6 +316,31 @@ class ToolTests(unittest.TestCase):
 
     def tearDown(self):
         self.temp.cleanup()
+
+    def test_work_offline_blocks_web_tools_before_any_network_request(self):
+        runner = ToolRunner(validate({"work_offline": True, "workspace": str(self.workspace),
+                                      "store_url": "https://example.com"}))
+        calls = (("search_web", {"query": "example"}), ("read_web", {"url": "https://example.com"}),
+                 ("check_web", {}), ("weather", {"place": "Columbia"}),
+                 ("open_url", {"url": "https://example.com"}), ("open_store", {}),
+                 ("store_website", {}), ("website_audit", {"url": ""}),
+                 ("website_links", {"url": ""}), ("store_audit", {"product_id": "sample"}),
+                 ("store_export_listing", {"product_id": "sample"}), ("gumroad_products", {}),
+                 ("open_app", {"app": "Netflix"}))
+        with patch("pcs_agent.tools.fetch", side_effect=AssertionError("network must not run")), \
+                patch("pcs_agent.tools.webbrowser.open", side_effect=AssertionError("browser must not open")):
+            for name, arguments in calls:
+                with self.subTest(tool=name), self.assertRaises(RuntimeError) as caught:
+                    runner.run(name, arguments)
+                self.assertEqual(str(caught.exception), OFFLINE_MESSAGE)
+
+    def test_work_offline_keeps_local_tools_working(self):
+        runner = ToolRunner(validate({"work_offline": True, "workspace": str(self.workspace)}))
+        (self.workspace / "note.txt").write_text("offline", encoding="utf-8")
+        self.assertEqual(runner.run("read_file", {"path": "note.txt"})["text"], "offline")
+        self.assertTrue(runner.run("local_time", {})["ok"])
+        self.assertEqual(runner.run("calculate", {"expression": "2+2"})["summary"], "2+2 = 4")
+
 
     def test_workspace_text_read(self):
         (self.workspace / "note.txt").write_text("Hello", encoding="utf-8")
@@ -573,6 +612,35 @@ class RuntimeTests(unittest.TestCase):
         fake.inspect.return_value = {"models": [{"name": "other:2b"}]}
         with patch("pcs_agent.runtime.Ollama", return_value=fake), self.assertRaisesRegex(RuntimeError, "not installed"):
             execute("Hello", validate({"model": "requested:4b"}), "", [], lambda x: None)
+
+    def test_work_offline_routes_return_clear_messages_and_no_network(self):
+        for command, tool in (("Search the web for example", "search_web"),
+                              ("Check my internet connection", "check_web"),
+                              ("Open https://example.com", "open_url"),
+                              ("Read https://example.com", "read_web"),
+                              ("Weather in Columbia", "weather")):
+            with self.subTest(command=command), \
+                    patch("pcs_agent.tools.fetch", side_effect=AssertionError("network must not run")), \
+                    patch("pcs_agent.tools.webbrowser.open", side_effect=AssertionError("browser must not open")), \
+                    patch("pcs_agent.runtime.Ollama", side_effect=AssertionError("model must not run")):
+                result = execute(command, validate({"work_offline": True, "store_url": "https://example.com"}),
+                                 "", [], lambda event: None)
+            self.assertEqual(result["status"], "needs_attention")
+            self.assertEqual(result["evidence"][0]["tool"], tool)
+            self.assertEqual(result["summary"], OFFLINE_MESSAGE)
+
+    def test_work_offline_blocks_compliance_route_with_message(self):
+        with patch("pcs_agent.tools.fetch", side_effect=AssertionError("network must not run")):
+            result = execute("Check compliance", validate({"work_offline": True, "store_url": "https://example.com"}),
+                             "", [], lambda event: None)
+        self.assertEqual(result["status"], "needs_attention")
+        self.assertEqual(result["summary"], OFFLINE_MESSAGE)
+        self.assertEqual(result["reply"], OFFLINE_MESSAGE)
+
+    def test_work_offline_keeps_direct_local_commands(self):
+        result = execute("What time is it?", validate({"work_offline": True}), "", [], lambda event: None)
+        self.assertEqual(result["status"], "complete")
+        self.assertEqual(result["evidence"][0]["tool"], "local_time")
 
     def test_tool_error_is_visible(self):
         fake = Mock()

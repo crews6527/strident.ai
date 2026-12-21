@@ -84,6 +84,18 @@ def schemas(names=None) -> list:
             for name, desc, args in TOOLS if names is None or name in names]
 
 
+# Tools that send an HTTP request or hand a URL to the browser. Work offline blocks them.
+OFFLINE_TOOLS = frozenset({
+    "open_url", "open_store", "search_web", "read_web", "check_web", "store_website",
+    "weather", "website_audit", "website_links", "store_audit", "store_export_listing",
+    "gumroad_products",
+})
+
+
+OFFLINE_MESSAGE = ("Work offline is on. Web tools are blocked. Local tools and the local model still work. "
+                   "Turn off Work offline in Settings to use web tools.")
+
+
 # Questions whose answer changes by the minute. A local model cannot see today's weather,
 # news, prices or scores, so asking it is a guess; these go to the web tools directly.
 LIVE_DATA = re.compile(
@@ -702,6 +714,10 @@ class ToolRunner:
         self.attachment = Path(attachment).resolve() if attachment else None
         self.explicit_memory = False
 
+    def _require_online(self):
+        if self.config.get("work_offline"):
+            raise RuntimeError(OFFLINE_MESSAGE)
+
     def run(self, name: str, arguments: dict) -> dict:
         specs = {n: a for n, _, a in TOOLS}
         if name == "help":
@@ -710,6 +726,8 @@ class ToolRunner:
             raise ValueError("Unknown tool or invalid arguments.")
         if set(arguments) != set(specs[name]) or any(not isinstance(v, str) for v in arguments.values()):
             raise ValueError(f"Invalid arguments for {name}.")
+        if name in OFFLINE_TOOLS:
+            self._require_online()
         return getattr(self, name)(**arguments)
 
     def open_app(self, app: str) -> dict:
@@ -751,6 +769,7 @@ class ToolRunner:
                 "verification": "launcher started; application window not independently verified"}
 
     def open_url(self, url: str) -> dict:
+        self._require_online()
         url = public_url(url)
         if not webbrowser.open(url, new=2):
             raise RuntimeError("The default browser did not accept the open request.")

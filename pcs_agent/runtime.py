@@ -12,7 +12,7 @@ from dataclasses import dataclass, field
 from .policy import CORE_POLICY
 from .roles import detect as detect_role, ROLES, list_roles
 from .provider import Ollama, nonthinking_value
-from .tools import ToolRunner, format_tool_result, schemas
+from .tools import ToolRunner, format_tool_result, schemas, OFFLINE_MESSAGE
 from .brain import action_intent, direct_plan, explicit_action, recent_history, TaskTools, tool_names
 
 
@@ -96,6 +96,8 @@ def _execute(command, config, attachment, history, emit, metrics, *, force_text=
     from .compliance import request_url, collect
     compliance_url = request_url(command, config['store_url'])
     if compliance_url:
+        if config.get('work_offline'):
+            return {"status": "needs_attention", "summary": OFFLINE_MESSAGE, "reply": OFFLINE_MESSAGE, "evidence": []}
         emit({"kind": "log", "stage": True, "text": "Route: compliance checks. Ollama will not be called."})
         return collect(command, compliance_url, config, runner, emit, metrics)
     listing = re.fullmatch(r"draft listing (?:for |product )?([A-Za-z0-9_-]{1,80})[.!?]?", command.strip(), re.I)

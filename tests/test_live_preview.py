@@ -12,6 +12,7 @@ from pcs_agent.runtime import Controller
 from pcs_agent.storage import State
 from pcs_agent.preview import start_preview
 from pcs_agent.trace import Store
+from pcs_agent.tools import OFFLINE_MESSAGE
 from enable_phone import configure_host
 
 
@@ -82,6 +83,23 @@ class PreviewTests(unittest.TestCase):
         with patch('pcs_agent.server.save') as save:
             code,_=self.request('/api/config',{'model_timeout':30})
         self.assertEqual(code,200);save.assert_called_once();self.assertEqual(self.config['model_timeout'],30)
+    def test_work_offline_toggle_status_and_blocked_web_task(self):
+        code,config=self.request('/api/config')
+        self.assertEqual(code,200);self.assertFalse(config['work_offline'])
+        self.assertEqual(self.request('/api/config',{'work_offline':'yes'})[0],400)
+        with patch('pcs_agent.server.save'):
+            code,_=self.request('/api/config',{'work_offline':True})
+        self.assertEqual(code,200);self.assertTrue(self.config['work_offline'])
+        code,config=self.request('/api/config')
+        self.assertTrue(config['work_offline'])
+        code,me=self.request('/api/me')
+        self.assertEqual(code,200);self.assertTrue(me['work_offline'])
+        code,data=self.request('/api/tasks',{'prompt':'Search the web for example'})
+        self.assertEqual(code,202)
+        task=self.wait(data['id'])
+        self.assertEqual(task['status'],'needs_attention')
+        text=str(task.get('result',''))+str(task.get('error',''))
+        self.assertIn(OFFLINE_MESSAGE,text)
 
 class WebSettingsPageTests(unittest.TestCase):
     def test_phone_settings_allow_the_configured_waits(self):
@@ -90,6 +108,16 @@ class WebSettingsPageTests(unittest.TestCase):
         self.assertIn('name="task_timeout" type="number" min="5" max="600"', page)
         self.assertNotIn("Model socket waits remain 45 seconds", page)
         self.assertIn("loading the model", page)
+    def test_work_offline_toggle_and_local_only_status_on_web_console(self):
+        root = Path(__file__).resolve().parents[1] / "web"
+        page = (root / "index.html").read_text(encoding="utf-8")
+        script = (root / "app.js").read_text(encoding="utf-8")
+        self.assertIn('name="work_offline" type="checkbox"', page)
+        self.assertIn('id="offlineStatus"', page)
+        self.assertIn('id="settingsOfflineStatus"', page)
+        self.assertIn("LOCAL ONLY", script)
+        self.assertIn("el.type==='checkbox'?el.checked", script)
+        self.assertIn("el.type==='checkbox')el.checked=Boolean(c[el.name])", script)
 
 
 class SupervisionTests(unittest.TestCase):

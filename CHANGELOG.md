@@ -28,6 +28,19 @@ release is tagged `v<version>` in Git.
   `tests.test_core.RuntimeTests.test_device_advice_never_calls_ollama` and
   `test_device_advice_names_settings_that_do_not_fit_this_computer`.
 
+- Offline voice input and speech output use only local Windows speech components (`System.Speech`).
+  **Start voice input** starts local microphone dictation and becomes **Stop voice input** while
+  listening; recognized text is added to the command field. **Speak reply** reads the latest reply
+  aloud, and the new `speak_replies` setting (default off) reads completed replies automatically.
+  No cloud voice service is used, and no microphone is active until you start voice input.
+- A new `work_offline` setting adds **Work offline (local only)** to Settings. When it is on, the
+  console shows a `LOCAL ONLY` status and web tools (`search_web`, `read_web`, `check_web`, `weather`,
+  browser handoff, website checks, checkout-link audit, checkout-probing listing export, Gumroad
+  sync and the compliance route) are blocked with a clear message pointing to Settings.
+  The browser and phone console Settings page has the same toggle, shows the same `LOCAL ONLY`
+  status, and returns the same blocked-tool message. Local tools, files, drafts, memory and the
+  local Ollama model keep working.
+
 ## [3.3.43] - 2026-12-03
 
 - The pinned PDF reader moves from pypdf 6.21.1 to 6.21.4, which clears all ten open high-severity
